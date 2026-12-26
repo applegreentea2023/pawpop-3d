@@ -92,6 +92,7 @@ const engine = new GameEngine({
     scene.setAnimalAccessory(engine.getEquippedAccessory(level.animalId));
     sound.setBgmTheme(level.animalId);
     sound.setFeverMode(false);
+    sound.setDangerMode(false);
     scene.setFeverMode(false);
   },
   onGridChanged: (grid, ceilingSteps) => {
@@ -229,6 +230,7 @@ const engine = new GameEngine({
   onHudUpdate: (snapshot) => {
     scene.setTitleShowcase(snapshot.phase === 'title');
     scene.setCeilingWarning(snapshot.phase === 'playing' ? snapshot.shotsUntilDrop : 99);
+    sound.setDangerMode(snapshot.phase === 'playing' && snapshot.inDanger);
     hud.update(snapshot);
     if (snapshot.phase === 'playing' && pendingIntroLevelKey) {
       pendingIntroLevelKey = '';

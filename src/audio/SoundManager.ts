@@ -1,136 +1,17 @@
 import type { AnimalId } from '../game/types';
-
-interface BgmTheme {
-  bpm: number;
-  melody: number[]; // MIDI notes (0 = rest)
-  bass: number[]; // MIDI notes per bar (16 steps total, 1 chord/4 steps)
-  chords: number[][]; // MIDI chord tones per 4-step beat group
-  melodyWave: OscillatorType;
-}
+import { BGM_THEMES, type BgmTheme, type DrumHit, type LeadInstrument } from './bgmThemes';
 
 function midiToHz(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
-// 6 cozy Nintendo / Animal-Crossing-inspired 16-step (eighth-note) looping BGM themes!
-const BGM_THEMES: Record<AnimalId, BgmTheme> = {
-  // Cat Café: warm C major cozy bounce (116 BPM)
-  cat: {
-    bpm: 116,
-    melodyWave: 'triangle',
-    melody: [72, 0, 76, 79, 81, 0, 79, 76, 77, 0, 74, 77, 76, 74, 72, 0],
-    bass: [48, 55, 53, 55],
-    chords: [
-      [60, 64, 67],
-      [60, 64, 67],
-      [65, 69, 72],
-      [62, 65, 67],
-    ],
-  },
-  // Dog Park: sunny G major cheerful trot (124 BPM)
-  dog: {
-    bpm: 124,
-    melodyWave: 'triangle',
-    melody: [67, 71, 74, 0, 79, 76, 74, 71, 72, 0, 76, 79, 78, 76, 74, 0],
-    bass: [55, 50, 48, 50],
-    chords: [
-      [62, 67, 71],
-      [62, 67, 71],
-      [60, 64, 67],
-      [62, 66, 69],
-    ],
-  },
-  // Bunny Candy House: dreamy F major sparkling arpeggios (120 BPM)
-  bunny: {
-    bpm: 120,
-    melodyWave: 'sine',
-    melody: [77, 81, 84, 81, 79, 76, 79, 0, 74, 77, 81, 77, 79, 76, 77, 0],
-    bass: [53, 48, 50, 48],
-    chords: [
-      [65, 69, 72],
-      [60, 64, 67],
-      [62, 65, 69],
-      [60, 64, 67],
-    ],
-  },
-  // Panda Onsen: peaceful D major pentatonic kalimba (108 BPM)
-  panda: {
-    bpm: 108,
-    melodyWave: 'sine',
-    melody: [74, 0, 78, 81, 86, 0, 81, 78, 76, 0, 74, 76, 78, 0, 74, 0],
-    bass: [50, 57, 55, 57],
-    chords: [
-      [62, 66, 69],
-      [62, 66, 69],
-      [59, 62, 67],
-      [61, 64, 69],
-    ],
-  },
-  // Penguin Ice Kingdom: crystalline Eb major winter music-box (114 BPM)
-  penguin: {
-    bpm: 114,
-    melodyWave: 'sine',
-    melody: [75, 79, 82, 0, 84, 82, 79, 75, 77, 80, 82, 0, 79, 77, 75, 0],
-    bass: [51, 48, 53, 46],
-    chords: [
-      [63, 67, 70],
-      [60, 63, 67],
-      [65, 68, 72],
-      [62, 65, 70],
-    ],
-  },
-  // Snake Jade Garden: enchanted A minor / C pentatonic groove (118 BPM)
-  snake: {
-    bpm: 118,
-    melodyWave: 'triangle',
-    melody: [69, 0, 72, 76, 79, 76, 74, 0, 72, 74, 76, 0, 74, 72, 69, 0],
-    bass: [45, 48, 50, 52],
-    chords: [
-      [57, 60, 64],
-      [60, 64, 67],
-      [62, 65, 69],
-      [59, 62, 64],
-    ],
-  },
-  // Capybara Yuzu Onsen: super chill lo-fi F major pentatonic (104 BPM)
-  capybara: {
-    bpm: 104,
-    melodyWave: 'sine',
-    melody: [69, 0, 72, 74, 77, 0, 74, 72, 69, 0, 72, 69, 67, 0, 65, 0],
-    bass: [53, 50, 46, 48],
-    chords: [
-      [60, 65, 69],
-      [58, 62, 65],
-      [58, 62, 67],
-      [60, 64, 67],
-    ],
-  },
-  // Fox Shrine: spirited Japanese Yo-scale pentatonic dance (126 BPM)
-  fox: {
-    bpm: 126,
-    melodyWave: 'triangle',
-    melody: [74, 76, 79, 81, 86, 0, 81, 79, 76, 79, 81, 0, 79, 76, 74, 0],
-    bass: [50, 55, 57, 55],
-    chords: [
-      [62, 67, 69],
-      [67, 69, 74],
-      [64, 69, 71],
-      [62, 67, 71],
-    ],
-  },
-  // Owl Starry Library: twinkling celesta waltz-feel (112 BPM)
-  owl: {
-    bpm: 112,
-    melodyWave: 'sine',
-    melody: [76, 79, 83, 84, 83, 79, 76, 0, 74, 78, 81, 83, 81, 78, 76, 0],
-    bass: [52, 48, 50, 47],
-    chords: [
-      [64, 67, 71],
-      [60, 64, 67],
-      [62, 66, 69],
-      [59, 63, 66],
-    ],
-  },
+const ARP_INDEX_PATTERNS: Record<BgmTheme['arpStyle'], number[]> = {
+  up: [0, 1, 2, 3],
+  updown: [0, 1, 2, 1],
+  waltz: [0, 2, 1, 2],
+  pluck: [0, 2, 3, 1],
+  bossa: [0, -1, 1, 2],
+  sparkle: [0, 2, 3, 2],
 };
 
 export class SoundManager {
@@ -139,12 +20,22 @@ export class SoundManager {
   private bgmMuted = false;
   private bgmTheme: AnimalId = 'cat';
   private feverActive = false;
+  private dangerActive = false;
 
   private bgmMasterGain: GainNode | null = null;
   private bgmFilter: BiquadFilterNode | null = null;
+  private bgmDryGain: GainNode | null = null;
+  private bgmDelay: DelayNode | null = null;
+  private bgmDelayFilter: BiquadFilterNode | null = null;
+  private bgmDelayFeedback: GainNode | null = null;
+  private bgmDelayWet: GainNode | null = null;
+  private bgmCompressor: DynamicsCompressorNode | null = null;
+  private sharedNoiseBuffer: AudioBuffer | null = null;
+
   private bgmTimer: number | null = null;
   private bgmNextNoteTime = 0;
   private bgmStep = 0;
+  private bgmCycle = 0;
   private bgmRunning = false;
   private visibilityBound = false;
 
@@ -170,14 +61,29 @@ export class SoundManager {
   }
 
   setBgmTheme(animalId: AnimalId): void {
-    this.bgmTheme = animalId;
+    if (this.bgmTheme !== animalId) {
+      this.bgmTheme = animalId;
+      this.bgmStep = 0;
+      this.bgmCycle = 0;
+    }
+  }
+
+  private syncBgmFilter(): void {
+    if (!this.ctx || !this.bgmFilter) return;
+    const targetHz = this.feverActive ? 4400 : this.dangerActive ? 3100 : 2600;
+    this.bgmFilter.frequency.setTargetAtTime(targetHz, this.ctx.currentTime, 0.16);
   }
 
   setFeverMode(active: boolean): void {
+    if (this.feverActive === active) return;
     this.feverActive = active;
-    if (this.ctx && this.bgmFilter) {
-      this.bgmFilter.frequency.setTargetAtTime(active ? 3600 : 2200, this.ctx.currentTime, 0.15);
-    }
+    this.syncBgmFilter();
+  }
+
+  setDangerMode(active: boolean): void {
+    if (this.dangerActive === active) return;
+    this.dangerActive = active;
+    this.syncBgmFilter();
   }
 
   unlock(): void {
@@ -185,14 +91,58 @@ export class SoundManager {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
         this.ctx = new AudioCtx();
+
+        // Warm master filter -> dry + gentle stereo-feel echo send -> master gain -> soft compressor
         this.bgmFilter = this.ctx.createBiquadFilter();
         this.bgmFilter.type = 'lowpass';
-        this.bgmFilter.frequency.value = 2200;
-        this.bgmFilter.Q.value = 0.7;
+        this.bgmFilter.frequency.value = 2600;
+        this.bgmFilter.Q.value = 0.65;
+
+        this.bgmDryGain = this.ctx.createGain();
+        this.bgmDryGain.gain.value = 0.86;
+
+        this.bgmDelay = this.ctx.createDelay(0.5);
+        this.bgmDelay.delayTime.value = 0.21;
+
+        this.bgmDelayFilter = this.ctx.createBiquadFilter();
+        this.bgmDelayFilter.type = 'lowpass';
+        this.bgmDelayFilter.frequency.value = 1800;
+
+        this.bgmDelayFeedback = this.ctx.createGain();
+        this.bgmDelayFeedback.gain.value = 0.24;
+
+        this.bgmDelayWet = this.ctx.createGain();
+        this.bgmDelayWet.gain.value = 0.22;
 
         this.bgmMasterGain = this.ctx.createGain();
-        this.bgmMasterGain.gain.value = this.muted || this.bgmMuted ? 0 : 0.11;
-        this.bgmFilter.connect(this.bgmMasterGain).connect(this.ctx.destination);
+        this.bgmMasterGain.gain.value = this.muted || this.bgmMuted ? 0 : 0.13;
+
+        this.bgmCompressor = this.ctx.createDynamicsCompressor();
+        this.bgmCompressor.threshold.value = -16;
+        this.bgmCompressor.knee.value = 18;
+        this.bgmCompressor.ratio.value = 3;
+        this.bgmCompressor.attack.value = 0.008;
+        this.bgmCompressor.release.value = 0.16;
+
+        // Routing: bgmFilter -> dry -> master
+        this.bgmFilter.connect(this.bgmDryGain).connect(this.bgmMasterGain);
+        // Routing: bgmFilter -> delay -> delayFilter -> wet -> master (+ feedback loop)
+        this.bgmFilter.connect(this.bgmDelay);
+        this.bgmDelay.connect(this.bgmDelayFilter);
+        this.bgmDelayFilter.connect(this.bgmDelayWet).connect(this.bgmMasterGain);
+        this.bgmDelayFilter.connect(this.bgmDelayFeedback).connect(this.bgmDelay);
+
+        this.bgmMasterGain.connect(this.bgmCompressor).connect(this.ctx.destination);
+
+        // Pre-allocate one reusable white noise buffer for percussion & SFX
+        const len = Math.floor(this.ctx.sampleRate * 0.6);
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+        this.sharedNoiseBuffer = buf;
+        this.syncBgmFilter();
       }
     }
     if (this.ctx && this.ctx.state === 'suspended') {
@@ -215,7 +165,7 @@ export class SoundManager {
 
   private syncBgmGain(): void {
     if (!this.ctx || !this.bgmMasterGain) return;
-    const target = this.muted || this.bgmMuted ? 0 : 0.11;
+    const target = this.muted || this.bgmMuted ? 0 : 0.13;
     const now = this.ctx.currentTime;
     this.bgmMasterGain.gain.cancelScheduledValues(now);
     this.bgmMasterGain.gain.setTargetAtTime(target, now, 0.08);
@@ -228,85 +178,313 @@ export class SoundManager {
 
     this.bgmTimer = window.setInterval(() => {
       if (!this.ctx || !this.bgmFilter || this.ctx.state !== 'running') return;
-      const lookahead = 0.18;
+      const lookahead = 0.2;
       while (this.bgmNextNoteTime < this.ctx.currentTime + lookahead) {
-        this.scheduleBgmStep(this.bgmStep, this.bgmNextNoteTime);
         const theme = BGM_THEMES[this.bgmTheme];
-        const bpm = theme.bpm * (this.feverActive ? 1.16 : 1.0);
-        const eighthDur = 60 / bpm / 2;
+        const effectiveBpm = theme.bpm * (this.feverActive ? 1.15 : this.dangerActive ? 1.05 : 1.0);
+        const eighthDur = 60 / effectiveBpm / 2;
+        this.scheduleBgmStep(this.bgmStep, this.bgmNextNoteTime, eighthDur);
         this.bgmNextNoteTime += eighthDur;
-        this.bgmStep = (this.bgmStep + 1) % 16;
+        this.bgmStep = (this.bgmStep + 1) % 64;
+        if (this.bgmStep === 0) this.bgmCycle++;
       }
-    }, 80);
+    }, 70);
   }
 
-  private scheduleBgmStep(step: number, time: number): void {
+  private scheduleBgmStep(step: number, time: number, eighthDur: number): void {
     if (!this.ctx || !this.bgmFilter || this.muted || this.bgmMuted) return;
     const theme = BGM_THEMES[this.bgmTheme];
-    const barBeat = Math.floor(step / 4);
-    const eighthDur = 60 / theme.bpm / 2;
+    const t = time + (step % 2 === 1 ? eighthDur * theme.swing : 0);
+    const chordIdx = Math.floor(step / 4) % theme.chords.length;
+    const chord = theme.chords[chordIdx];
 
-    // 1. Cute marimba/music-box melody voice
-    const note = theme.melody[step];
-    if (note > 0) {
-      const hz = midiToHz(note);
-      const osc = this.ctx.createOscillator();
-      const harm = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      const harmGain = this.ctx.createGain();
-
-      osc.type = theme.melodyWave;
-      osc.frequency.setValueAtTime(hz, time);
-      harm.type = 'sine';
-      harm.frequency.setValueAtTime(hz * 2, time);
-
-      gain.gain.setValueAtTime(0.001, time);
-      gain.gain.linearRampToValueAtTime(0.42, time + 0.014);
-      gain.gain.exponentialRampToValueAtTime(0.001, time + eighthDur * 1.65);
-
-      harmGain.gain.setValueAtTime(0.001, time);
-      harmGain.gain.linearRampToValueAtTime(0.09, time + 0.01);
-      harmGain.gain.exponentialRampToValueAtTime(0.001, time + eighthDur * 0.9);
-
-      osc.connect(gain).connect(this.bgmFilter);
-      harm.connect(harmGain).connect(this.bgmFilter);
-      osc.start(time);
-      osc.stop(time + eighthDur * 1.7);
-      harm.start(time);
-      harm.stop(time + eighthDur * 0.95);
+    // 1. Lead melody with distinct per-stage instrument synthesis
+    const leadNote = theme.melody[step];
+    if (leadNote > 0) {
+      this.playLeadVoice(leadNote, t, eighthDur, theme.leadInstrument);
+      // Subtle sparkle octave shimmer on the 2nd+ loop's C section turnaround!
+      if (this.bgmCycle % 2 === 1 && step >= 48 && step % 2 === 0) {
+        this.playBellVoice(leadNote + 12, t + 0.01, eighthDur * 1.1, 0.06);
+      }
     }
 
-    // 2. Soft bouncy bass on each beat (steps 0, 4, 8, 12)
+    // 2. Singing counter-melody / harmony (octave lifted & brighter in Fever!)
+    const counterNote = theme.counter[step];
+    if (counterNote > 0) {
+      const midi = this.feverActive ? counterNote + 12 : counterNote;
+      const hz = midiToHz(midi);
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = this.feverActive ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(hz, t);
+      const peak = this.feverActive ? 0.14 : 0.12;
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(peak, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + eighthDur * 2.1);
+      osc.connect(gain).connect(this.bgmFilter);
+      osc.start(t);
+      osc.stop(t + eighthDur * 2.2);
+    }
+
+    // 3. Flowing arpeggio + warm chord cushion on downbeats
     if (step % 4 === 0) {
-      const bassNote = theme.bass[barBeat];
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(midiToHz(bassNote), time);
-      gain.gain.setValueAtTime(0.001, time);
-      gain.gain.linearRampToValueAtTime(0.32, time + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, time + eighthDur * 3.4);
-      osc.connect(gain).connect(this.bgmFilter);
-      osc.start(time);
-      osc.stop(time + eighthDur * 3.5);
-    }
-
-    // 3. Gentle warm chord pluck on off-beats (steps 2, 6, 10, 14)
-    if (step % 4 === 2) {
-      const chord = theme.chords[barBeat];
       chord.forEach((m, idx) => {
         if (!this.ctx || !this.bgmFilter) return;
         const osc = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(midiToHz(m), time + idx * 0.012);
-        gain.gain.setValueAtTime(0.001, time + idx * 0.012);
-        gain.gain.linearRampToValueAtTime(0.11, time + idx * 0.012 + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.001, time + eighthDur * 2.2);
+        const st = t + idx * 0.01;
+        osc.frequency.setValueAtTime(midiToHz(m), st);
+        gain.gain.setValueAtTime(0.001, st);
+        gain.gain.linearRampToValueAtTime(0.075, st + 0.045);
+        gain.gain.exponentialRampToValueAtTime(0.001, st + eighthDur * 3.8);
         osc.connect(gain).connect(this.bgmFilter);
-        osc.start(time + idx * 0.012);
-        osc.stop(time + eighthDur * 2.3);
+        osc.start(st);
+        osc.stop(st + eighthDur * 3.9);
       });
+    }
+    const arpPat = ARP_INDEX_PATTERNS[theme.arpStyle];
+    const arpIdx = arpPat[step % 4];
+    if (arpIdx >= 0 && chord.length > 0) {
+      const m = chord[arpIdx % chord.length] + (theme.arpStyle === 'sparkle' ? 12 : 0);
+      this.playArpPluck(m, t, eighthDur, theme.arpStyle === 'sparkle' ? 0.075 : 0.09);
+    }
+
+    // 4. Expressive walking / bossa / festival bassline
+    const bassNote = theme.bass[step];
+    if (bassNote > 0) {
+      const hz = midiToHz(bassNote);
+      const osc = this.ctx.createOscillator();
+      const sub = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(hz, t);
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(hz, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.28, t + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + eighthDur * 2.4);
+      osc.connect(gain);
+      sub.connect(gain);
+      gain.connect(this.bgmFilter);
+      osc.start(t);
+      sub.start(t);
+      osc.stop(t + eighthDur * 2.5);
+      sub.stop(t + eighthDur * 2.5);
+    }
+
+    // 5. Cozy synthesized percussion with bar-8 fills & dynamic Fever/Danger energy
+    let drum: DrumHit = theme.drums[step % 16];
+    if (step === 60) drum = 'T';
+    else if (step === 61) drum = 'W';
+    else if (step === 62) drum = 'S';
+    else if (step === 63) drum = 'C';
+    if (drum !== '.') {
+      this.playDrumHit(drum, t, eighthDur);
+    } else if ((this.feverActive || this.dangerActive) && step % 2 === 1) {
+      this.playDrumHit('H', t, eighthDur, 0.55);
+    }
+  }
+
+  private playLeadVoice(midi: number, time: number, eighthDur: number, inst: LeadInstrument): void {
+    if (!this.ctx || !this.bgmFilter) return;
+    const hz = midiToHz(midi);
+
+    if (inst === 'bell' || inst === 'celesta') {
+      this.playBellVoice(midi, time, eighthDur * (inst === 'celesta' ? 2.4 : 2.1), inst === 'celesta' ? 0.24 : 0.22);
+      return;
+    }
+
+    if (inst === 'flute') {
+      const osc = this.ctx.createOscillator();
+      const lfo = this.ctx.createOscillator();
+      const lfoGain = this.ctx.createGain();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(hz, time);
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(5.5, time);
+      lfoGain.gain.setValueAtTime(hz * 0.008, time);
+      lfo.connect(lfoGain).connect(osc.frequency);
+
+      gain.gain.setValueAtTime(0.001, time);
+      gain.gain.linearRampToValueAtTime(0.28, time + 0.045);
+      gain.gain.exponentialRampToValueAtTime(0.001, time + eighthDur * 2.3);
+      osc.connect(gain).connect(this.bgmFilter);
+      osc.start(time);
+      lfo.start(time);
+      osc.stop(time + eighthDur * 2.4);
+      lfo.stop(time + eighthDur * 2.4);
+      return;
+    }
+
+    if (inst === 'koto') {
+      const osc = this.ctx.createOscillator();
+      const harm = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      const hGain = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(hz * 1.015, time);
+      osc.frequency.exponentialRampToValueAtTime(hz, time + 0.035);
+      harm.type = 'triangle';
+      harm.frequency.setValueAtTime(hz * 2, time);
+
+      gain.gain.setValueAtTime(0.001, time);
+      gain.gain.linearRampToValueAtTime(0.18, time + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.001, time + eighthDur * 1.45);
+      hGain.gain.setValueAtTime(0.001, time);
+      hGain.gain.linearRampToValueAtTime(0.08, time + 0.005);
+      hGain.gain.exponentialRampToValueAtTime(0.001, time + eighthDur * 0.75);
+
+      osc.connect(gain).connect(this.bgmFilter);
+      harm.connect(hGain).connect(this.bgmFilter);
+      osc.start(time);
+      harm.start(time);
+      osc.stop(time + eighthDur * 1.5);
+      harm.stop(time + eighthDur * 0.8);
+      return;
+    }
+
+    if (inst === 'rhodes') {
+      const osc = this.ctx.createOscillator();
+      const tine = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      const tGain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(hz, time);
+      tine.type = 'triangle';
+      tine.frequency.setValueAtTime(hz * 2, time);
+
+      gain.gain.setValueAtTime(0.001, time);
+      gain.gain.linearRampToValueAtTime(0.32, time + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, time + eighthDur * 2.5);
+      tGain.gain.setValueAtTime(0.001, time);
+      tGain.gain.linearRampToValueAtTime(0.075, time + 0.008);
+      tGain.gain.exponentialRampToValueAtTime(0.001, time + eighthDur * 0.8);
+
+      osc.connect(gain).connect(this.bgmFilter);
+      tine.connect(tGain).connect(this.bgmFilter);
+      osc.start(time);
+      tine.start(time);
+      osc.stop(time + eighthDur * 2.6);
+      tine.stop(time + eighthDur * 0.85);
+      return;
+    }
+
+    // marimba / kalimba woody cute attack
+    const osc = this.ctx.createOscillator();
+    const harm = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    const harmGain = this.ctx.createGain();
+    osc.type = inst === 'kalimba' ? 'sine' : 'triangle';
+    osc.frequency.setValueAtTime(hz, time);
+    harm.type = 'sine';
+    harm.frequency.setValueAtTime(hz * (inst === 'kalimba' ? 3 : 4), time);
+
+    gain.gain.setValueAtTime(0.001, time);
+    gain.gain.linearRampToValueAtTime(0.36, time + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + eighthDur * (inst === 'kalimba' ? 2.1 : 1.55));
+    harmGain.gain.setValueAtTime(0.001, time);
+    harmGain.gain.linearRampToValueAtTime(0.11, time + 0.004);
+    harmGain.gain.exponentialRampToValueAtTime(0.001, time + eighthDur * 0.45);
+
+    osc.connect(gain).connect(this.bgmFilter);
+    harm.connect(harmGain).connect(this.bgmFilter);
+    osc.start(time);
+    harm.start(time);
+    osc.stop(time + eighthDur * 2.2);
+    harm.stop(time + eighthDur * 0.5);
+  }
+
+  private playBellVoice(midi: number, time: number, dur: number, peak: number): void {
+    if (!this.ctx || !this.bgmFilter) return;
+    const hz = midiToHz(midi);
+    const osc = this.ctx.createOscillator();
+    const over = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    const oGain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(hz, time);
+    over.type = 'sine';
+    over.frequency.setValueAtTime(hz * 2.756, time);
+    gain.gain.setValueAtTime(0.001, time);
+    gain.gain.linearRampToValueAtTime(peak, time + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+    oGain.gain.setValueAtTime(0.001, time);
+    oGain.gain.linearRampToValueAtTime(peak * 0.25, time + 0.004);
+    oGain.gain.exponentialRampToValueAtTime(0.001, time + dur * 0.42);
+    osc.connect(gain).connect(this.bgmFilter);
+    over.connect(oGain).connect(this.bgmFilter);
+    osc.start(time);
+    over.start(time);
+    osc.stop(time + dur + 0.04);
+    over.stop(time + dur * 0.46);
+  }
+
+  private playArpPluck(midi: number, time: number, eighthDur: number, peak: number): void {
+    if (!this.ctx || !this.bgmFilter) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(midiToHz(midi), time);
+    gain.gain.setValueAtTime(0.001, time);
+    gain.gain.linearRampToValueAtTime(peak, time + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + eighthDur * 1.4);
+    osc.connect(gain).connect(this.bgmFilter);
+    osc.start(time);
+    osc.stop(time + eighthDur * 1.45);
+  }
+
+  private playDrumHit(hit: DrumHit, time: number, eighthDur: number, scale = 1): void {
+    if (!this.ctx || !this.bgmFilter) return;
+    if (hit === 'K') {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(128, time);
+      osc.frequency.exponentialRampToValueAtTime(48, time + 0.11);
+      gain.gain.setValueAtTime(0.24 * scale, time);
+      gain.gain.exponentialRampToValueAtTime(0.001, time + 0.13);
+      osc.connect(gain).connect(this.bgmFilter);
+      osc.start(time);
+      osc.stop(time + 0.14);
+    } else if (hit === 'T') {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(175, time);
+      osc.frequency.exponentialRampToValueAtTime(76, time + 0.16);
+      gain.gain.setValueAtTime(0.2 * scale, time);
+      gain.gain.exponentialRampToValueAtTime(0.001, time + 0.18);
+      osc.connect(gain).connect(this.bgmFilter);
+      osc.start(time);
+      osc.stop(time + 0.19);
+    } else if (hit === 'W') {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(840, time);
+      osc.frequency.exponentialRampToValueAtTime(420, time + 0.045);
+      gain.gain.setValueAtTime(0.08 * scale, time);
+      gain.gain.exponentialRampToValueAtTime(0.001, time + 0.055);
+      osc.connect(gain).connect(this.bgmFilter);
+      osc.start(time);
+      osc.stop(time + 0.06);
+    } else if (hit === 'C') {
+      this.playBellVoice(96, time, Math.max(0.18, eighthDur * 1.4), 0.045 * scale);
+    } else if (this.sharedNoiseBuffer && (hit === 'S' || hit === 'H')) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.sharedNoiseBuffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'highpass';
+      filter.frequency.value = hit === 'H' ? 5400 : 1800;
+      const gain = this.ctx.createGain();
+      const dur = hit === 'H' ? 0.042 : 0.095;
+      gain.gain.setValueAtTime((hit === 'H' ? 0.045 : 0.075) * scale, time);
+      gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+      src.connect(filter).connect(gain).connect(this.bgmFilter);
+      src.start(time);
+      src.stop(time + dur + 0.01);
     }
   }
 
@@ -733,11 +911,15 @@ export class SoundManager {
   private playNoiseBurst(duration: number, cutoffHz: number, volume: number): void {
     const ctx = this.ctx;
     if (!ctx || this.muted) return;
-    const sampleCount = Math.floor(ctx.sampleRate * duration);
-    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < sampleCount; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (sampleCount * 0.35));
+    let buffer = this.sharedNoiseBuffer;
+    if (!buffer) {
+      const sampleCount = Math.floor(ctx.sampleRate * Math.max(0.6, duration));
+      buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < sampleCount; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      this.sharedNoiseBuffer = buffer;
     }
     const noise = ctx.createBufferSource();
     noise.buffer = buffer;
@@ -747,10 +929,12 @@ export class SoundManager {
     filter.frequency.value = cutoffHz;
 
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(volume, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+    const now = ctx.currentTime;
+    gain.gain.setValueAtTime(volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
     noise.connect(filter).connect(gain).connect(ctx.destination);
-    noise.start();
+    noise.start(now);
+    noise.stop(now + duration + 0.02);
   }
 }
