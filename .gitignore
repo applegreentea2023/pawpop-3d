@@ -1,6 +1,8 @@
 node_modules/
 dist/
 tmp_previews/
+__pycache__/
+*.pyc
 .DS_Store
 Thumbs.db
 *.log

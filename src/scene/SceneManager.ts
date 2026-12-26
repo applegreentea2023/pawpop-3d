@@ -15,14 +15,18 @@ import {
   hexToWorld,
 } from '../game/hexGrid';
 import type {
+  AccessoryId,
   AimPreview,
   AnimalId,
   AnimalMood,
+  BossDamageEvent,
   CellBubble,
+  ChainBreakEvent,
   DropEvent,
   IceCrackEvent,
   LevelConfig,
   PopEvent,
+  PortalWarpEvent,
   ProjectileState,
   QueueBubble,
   SpecialTriggerEvent,
@@ -114,6 +118,8 @@ export class SceneManager {
 
   private ambientProps: Array<{ mesh: THREE.Object3D; baseY: number; baseX: number; speed: number; phase: number; spin: number }> = [];
   private isTitleShowcase = true;
+  private feverActive = false;
+  private currentAccessory: AccessoryId = 'none';
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -491,6 +497,8 @@ export class SceneManager {
       }
       this.animalRig = buildAnimal(level.animalId);
       this.animalRig.setTitleMode(this.isTitleShowcase);
+      this.animalRig.setFeverMode(this.feverActive);
+      this.animalRig.setAccessory(this.currentAccessory);
       this.animalRig.root.scale.setScalar(1.08);
       this.animalAnchor.add(this.animalRig.root);
       this.currentAnimalId = level.animalId;
@@ -543,10 +551,13 @@ export class SceneManager {
       pandaOnsen: ['#a6f7cb', '#fff3c4'],
       penguinIce: ['#d4f7ff', '#c9b8ff'],
       snakeGarden: ['#a8ffd4', '#ffe994'],
+      capybaraOnsen: ['#ffcb6b', '#b8ffe0'],
+      foxShrine: ['#ff8866', '#ffe399'],
+      owlLibrary: ['#d4b5ff', '#ffe88a'],
     };
     const colors = palette[type];
     const color = colors[idx % colors.length];
-    const isPetal = (type === 'dogPark' || type === 'snakeGarden' || type === 'pandaOnsen') && idx % 3 === 0;
+    const isPetal = (type === 'dogPark' || type === 'snakeGarden' || type === 'pandaOnsen' || type === 'foxShrine') && idx % 3 === 0;
     const mat = new THREE.MeshBasicMaterial({
       color,
       transparent: true,
@@ -662,6 +673,39 @@ export class SceneManager {
     for (const ev of events) {
       this.vfx.spawnIceShatter(ev.x, ev.y);
     }
+  }
+
+  public handleChainBreaks(events: ChainBreakEvent[]): void {
+    for (const ev of events) {
+      this.vfx.spawnChainShatter(ev.x, ev.y);
+    }
+  }
+
+  public handleBossDamages(events: BossDamageEvent[]): void {
+    for (const ev of events) {
+      this.vfx.spawnBossHit(ev.x, ev.y, ev.defeated);
+    }
+  }
+
+  public handlePortalWarp(ev: PortalWarpEvent): void {
+    this.vfx.spawnPortalWarp(ev.fromX, ev.fromY, ev.toX, ev.toY);
+  }
+
+  public setFeverMode(active: boolean): void {
+    this.feverActive = active;
+    this.animalRig?.setFeverMode(active);
+    if (!active) {
+      this.backplateMat.color.set('#ffffff');
+      if (this.currentLevel) {
+        this.rimLight.color.set(this.currentLevel.theme.rimLightColor);
+        this.rimLight.intensity = 0.35;
+      }
+    }
+  }
+
+  public setAnimalAccessory(accId: AccessoryId): void {
+    this.currentAccessory = accId;
+    this.animalRig?.setAccessory(accId);
   }
 
   public handleSpecialTriggers(events: SpecialTriggerEvent[]): void {
@@ -905,6 +949,17 @@ export class SceneManager {
       const s = this.animalRig.root.scale.x + (targetAnimalScale - this.animalRig.root.scale.x) * Math.min(1, dt * 6);
       this.animalRig.root.scale.setScalar(s);
       this.animalRig.update(dt, this.elapsed, this.aimAngle, this.mood);
+    }
+
+    // Fever Time neon rainbow backdrop, rim light & sparkle pulse!
+    if (this.feverActive) {
+      const hue = (this.elapsed * 0.28) % 1;
+      this.rimLight.color.setHSL(hue, 0.95, 0.65);
+      this.rimLight.intensity = 0.85;
+      this.backplateMat.color.setHSL((hue + 0.5) % 1, 0.45, 0.92);
+      if (Math.random() < dt * 7.5) {
+        this.vfx.spawnBounceSpark((Math.random() - 0.5) * 9.5, -4 + Math.random() * 10, 'yellow');
+      }
     }
 
     // Drift ambient 3D theme props

@@ -638,11 +638,400 @@ dialog:modal {
   overscroll-behavior: contain;
 }
 
+dialog.cute-dialog {
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.24s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.cute-dialog {
+    transform: scale(0.92) translateY(8px);
+  }
+}
+
+dialog.cute-dialog[open]:where(:not([data-closing])) {
+  opacity: 1;
+  @starting-style {
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    transform: scale(1) translateY(0);
+    @starting-style {
+      transform: scale(0.92) translateY(8px);
+    }
+  }
+  &::backdrop {
+    background: rgba(61, 32, 66, 0.42);
+    @starting-style {
+      background: rgba(61, 32, 66, 0);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.cute-dialog {
+    transition-duration: 0.08s;
+  }
+}
+
 dialog::backdrop {
-  background: rgba(61, 32, 66, 0.42);
+  background: rgba(61, 32, 66, 0);
   backdrop-filter: blur(5px);
   overflow: hidden;
   overscroll-behavior: contain;
+  transition-property: background-color, display, overlay;
+  transition-duration: 0.24s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+/* Title v2 rows */
+.title-coins-row,
+.title-sub-actions,
+.mode-shortcut-row {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.coin-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #7d4700;
+  background: linear-gradient(135deg, #fff5c2, #ffd95e);
+  box-shadow: 0 3px 10px rgba(210, 140, 0, 0.22);
+}
+
+.muted-chip {
+  background: rgba(255, 255, 255, 0.78);
+  color: var(--ink-soft);
+}
+
+.coins-pill {
+  padding: 5px 12px;
+  gap: 5px;
+  font-size: 0.86rem;
+  font-weight: 900;
+  color: #8f5000;
+}
+
+/* Fever Time Rainbow Bar */
+.fever-bar {
+  position: fixed;
+  top: max(62px, calc(env(safe-area-inset-top, 0px) + 56px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 22;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(34, 14, 48, 0.78);
+  border: 2px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 6px 20px rgba(25, 0, 45, 0.35);
+  pointer-events: none;
+}
+
+.fever-label {
+  font-size: 0.74rem;
+  font-weight: 900;
+  color: #ffe966;
+  white-space: nowrap;
+}
+
+.fever-track {
+  width: clamp(90px, 24dvw, 170px);
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+}
+
+.fever-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff5c93, #ffd230, #32df8e, #36c2ff, #c278ff);
+  transition: width 0.22s ease;
+}
+
+.fever-bar.active {
+  border-color: #fff066;
+  animation: feverGlow 0.55s ease-in-out infinite alternate;
+}
+
+@keyframes feverGlow {
+  from { box-shadow: 0 0 12px rgba(255, 92, 147, 0.8), 0 0 24px rgba(54, 194, 255, 0.6); }
+  to { box-shadow: 0 0 22px rgba(255, 226, 48, 0.95), 0 0 34px rgba(176, 108, 255, 0.85); }
+}
+
+/* 2-Second Pre-Stage Character Intro Cutscene */
+.intro-cutscene {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  background: rgba(30, 12, 42, 0.42);
+  backdrop-filter: blur(4px);
+  cursor: pointer;
+}
+
+.cutscene-card {
+  width: min(90dvw, 460px);
+  padding: 20px 22px;
+  border-radius: 26px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.97), rgba(255, 238, 248, 0.95));
+  border: 3px solid #fff;
+  box-shadow: 0 22px 60px rgba(48, 12, 66, 0.42);
+  color: var(--ink);
+  animation: cutscenePop 0.3s cubic-bezier(0.2, 1.2, 0.4, 1);
+}
+
+@keyframes cutscenePop {
+  from { opacity: 0; transform: scale(0.86) translateY(18px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.cutscene-chapter {
+  font-size: 0.78rem;
+  font-weight: 900;
+  color: #fff;
+  background: var(--accent, #ff6b9d);
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  margin-bottom: 10px;
+}
+
+.cutscene-body {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.cutscene-avatar {
+  width: 72px;
+  height: 72px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  font-size: 2.8rem;
+}
+
+.cutscene-text strong {
+  display: block;
+  font-size: 1.05rem;
+  margin-bottom: 4px;
+}
+
+.cutscene-text p {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
+.cutscene-skip {
+  text-align: right;
+  margin-top: 10px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--ink-soft);
+  opacity: 0.8;
+}
+
+/* Stage-1 Interactive Tutorial Arrow */
+.tutorial-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 18;
+  pointer-events: none;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  padding-bottom: clamp(160px, 28dvh, 250px);
+}
+
+.tutorial-arrow-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  animation: tutBounce 0.85s ease-in-out infinite alternate;
+}
+
+.tutorial-arrow {
+  font-size: 2.4rem;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35));
+}
+
+.tutorial-bubble {
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(255, 240, 128, 0.95);
+  color: #4a2300;
+  font-weight: 900;
+  font-size: 0.88rem;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+
+@keyframes tutBounce {
+  from { transform: translateY(0); }
+  to { transform: translateY(-16px); }
+}
+
+/* Wardrobe & Story Codex Grids */
+.wardrobe-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  gap: 12px;
+}
+
+.wardrobe-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  padding: 14px 12px;
+  border-radius: 20px;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  background: #fff;
+  color: var(--ink);
+  font-family: inherit;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(102, 51, 98, 0.12);
+}
+
+.wardrobe-card.equipped {
+  border-color: #ff6b9d;
+  box-shadow: 0 0 0 3px rgba(255, 107, 157, 0.28);
+}
+
+.wardrobe-card:disabled {
+  opacity: 0.56;
+  cursor: not-allowed;
+}
+
+.wardrobe-icon {
+  font-size: 2.4rem;
+}
+
+.wardrobe-name {
+  font-weight: 900;
+  font-size: 0.96rem;
+}
+
+.wardrobe-desc {
+  font-size: 0.76rem;
+  color: var(--ink-soft);
+  flex: 1;
+}
+
+.wardrobe-cta {
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 900;
+  background: #ffd95e;
+  color: #5c3400;
+}
+
+.wardrobe-cta.owned {
+  background: rgba(255, 107, 157, 0.16);
+  color: #c22866;
+}
+
+.wardrobe-cta.active {
+  background: #ff4f90;
+  color: #fff;
+}
+
+.story-prologue {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.8);
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.story-chapters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.story-card {
+  padding: 12px;
+  border-radius: 16px;
+  background: #fff;
+  border: 2px solid rgba(255, 175, 210, 0.35);
+}
+
+.story-card.locked {
+  opacity: 0.55;
+}
+
+.story-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.story-emoji {
+  width: 34px;
+  height: 34px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 1.5rem;
+}
+
+.story-card p {
+  margin: 0 0 4px;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+  line-height: 1.4;
+}
+
+.story-outro-line {
+  color: #b03a78 !important;
+  font-weight: 700;
+}
+
+.story-epilogue {
+  grid-column: 1 / -1;
+  padding: 14px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #fff5c4, #ffe0f2);
+  font-weight: 800;
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.result-story-outro {
+  margin: -6px 0 12px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.72);
+  font-size: 0.82rem;
+  color: #8f2d63;
+  font-weight: 700;
 }
 
 .dialog-header {
@@ -815,7 +1204,7 @@ dialog::backdrop {
 
 .result-stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
   margin-bottom: 18px;
 }
@@ -906,9 +1295,12 @@ dialog::backdrop {
     position: relative;
   }
   .ceiling-warn-banner {
-    top: clamp(92px, 13.5dvh, 118px);
+    top: clamp(118px, 17dvh, 148px);
     padding: 6px 14px;
     font-size: 0.82rem;
+  }
+  .fever-bar {
+    top: max(92px, calc(env(safe-area-inset-top, 0px) + 84px));
   }
   .skill-dock {
     right: max(10px, env(safe-area-inset-right, 0px));

@@ -3,6 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#ff6b9d" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="PawPop 3D" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png" />
     <title>毛孩泡泡大冒險 · PawPop 3D</title>
     <style>
       html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; }
@@ -26,12 +33,12 @@
       <!-- Title Overlay -->
       <section id="title-overlay" class="overlay-screen" aria-label="主畫面">
         <div class="title-card">
-          <div class="title-badge">2.5D 立體可愛泡泡龍</div>
+          <div class="title-badge">🌈 彩虹泡泡森林傳說 · 3D 泡泡龍</div>
           <h1 class="game-title">
             <span class="title-emoji" aria-hidden="true">🐾</span>
             毛孩泡泡大冒險
           </h1>
-          <p class="game-subtitle">PawPop 3D · 貓貓狗狗同你一齊爆爆爆！</p>
+          <p class="game-subtitle">PawPop 3D · 9 隻毛孩守護者同你爆爆爆！</p>
           <div id="title-animals" class="title-animals" aria-hidden="true">
             <span class="avatar-medallion" data-animal="cat">🐱</span>
             <span class="avatar-medallion" data-animal="dog">🐶</span>
@@ -39,12 +46,25 @@
             <span class="avatar-medallion" data-animal="panda">🐼</span>
             <span class="avatar-medallion" data-animal="penguin">🐧</span>
             <span class="avatar-medallion" data-animal="snake">🐍</span>
+            <span class="avatar-medallion" data-animal="capybara">🦫</span>
+            <span class="avatar-medallion" data-animal="fox">🦊</span>
+            <span class="avatar-medallion" data-animal="owl">🦉</span>
+          </div>
+          <div class="title-coins-row">
+            <span class="coin-chip">🪙 <strong id="title-coins">0</strong> 金幣</span>
+            <span id="title-endless-best" class="coin-chip muted-chip">♾️ 最高 0 分</span>
           </div>
           <div class="title-actions">
-            <button id="btn-start" type="button" class="btn btn-primary btn-lg">開始冒險</button>
-            <button id="btn-open-levels-title" type="button" class="btn btn-secondary">選擇關卡</button>
+            <button id="btn-start" type="button" class="btn btn-primary btn-lg">🚀 故事冒險</button>
+            <button id="btn-endless" type="button" class="btn btn-secondary">♾️ 無盡生存</button>
+            <button id="btn-daily" type="button" class="btn btn-secondary">📅 每日挑戰</button>
           </div>
-          <p class="title-tip">支援滑鼠同觸控瞄準・炸彈／彩虹／閃電連鎖爆破！</p>
+          <div class="title-sub-actions">
+            <button id="btn-open-levels-title" type="button" class="btn btn-ghost">🗺️ 關卡地圖</button>
+            <button id="btn-open-wardrobe-title" type="button" class="btn btn-ghost">🎀 3D 換裝</button>
+            <button id="btn-open-story-title" type="button" class="btn btn-ghost">📖 故事圖鑑</button>
+          </div>
+          <p class="title-tip">支援手機 PWA 離線玩・鎖鏈／變色／傳送門／Boss／Fever 狂熱！</p>
         </div>
       </section>
 
@@ -65,13 +85,19 @@
             <span class="pill-label">分數</span>
             <strong id="hud-score" class="score-value">0</strong>
           </div>
+          <div class="hud-pill coins-pill" title="金幣可用嚟解鎖 3D 飾品">
+            <span>🪙</span>
+            <strong id="hud-coins">0</strong>
+          </div>
           <div id="hud-drop-pill" class="hud-pill drop-pill" title="再射失咁多球天花板就會落一格">
-            <span class="pill-label">天花板</span>
+            <span class="pill-label" id="hud-drop-label">天花板</span>
             <div id="hud-drop-pips" class="drop-pips" aria-label="天花板倒數"></div>
           </div>
         </div>
 
         <div class="hud-right">
+          <button id="btn-wardrobe" type="button" class="icon-btn" title="3D 換裝" aria-label="3D 換裝">🎀</button>
+          <button id="btn-haptics" type="button" class="icon-btn" title="手機震動開關" aria-label="手機震動開關">📳</button>
           <button id="btn-swap-mobile" type="button" class="icon-btn" title="切換波波 (空白鍵/右鍵)" aria-label="切換波波">🔄</button>
           <button id="btn-bgm" type="button" class="icon-btn" title="背景音樂開關 (B)" aria-label="背景音樂開關">🎵</button>
           <button id="btn-mute" type="button" class="icon-btn" title="音效開關 (M)" aria-label="音效開關">🔊</button>
@@ -80,9 +106,40 @@
         </div>
       </header>
 
+      <!-- Fever Time Rainbow Meter / Banner -->
+      <div id="fever-bar" class="fever-bar hidden" aria-label="Fever 狂熱能量">
+        <span id="fever-label" class="fever-label">🔥 FEVER</span>
+        <div class="fever-track">
+          <div id="fever-fill" class="fever-fill"></div>
+        </div>
+      </div>
+
       <!-- Imminent Ceiling Drop Warning Banner -->
       <div id="ceiling-warn-banner" class="ceiling-warn-banner hidden" role="status" aria-live="polite">
         ⚠️ 震啊震啊！天花板就快跌落嚟啦！
+      </div>
+
+      <!-- 2-Second Pre-Stage Character Intro Cutscene -->
+      <div id="intro-cutscene" class="intro-cutscene hidden" role="dialog" aria-label="關卡開場小劇場">
+        <div class="cutscene-card">
+          <div id="cutscene-chapter" class="cutscene-chapter">第一章・暖暖咖啡室的異變</div>
+          <div class="cutscene-body">
+            <span id="cutscene-avatar" class="cutscene-avatar" aria-hidden="true">🐱</span>
+            <div class="cutscene-text">
+              <strong id="cutscene-name">橘貓「波波」</strong>
+              <p id="cutscene-story">彩虹水晶碎片散落成個森林！幫手清理晒泡泡啦！</p>
+            </div>
+          </div>
+          <div class="cutscene-skip">點擊任意位置跳過 ▸</div>
+        </div>
+      </div>
+
+      <!-- Stage-1 Interactive Aiming Tutorial Overlay -->
+      <div id="tutorial-overlay" class="tutorial-overlay hidden" aria-hidden="true">
+        <div class="tutorial-arrow-wrap">
+          <div class="tutorial-arrow">⬆️</div>
+          <div class="tutorial-bubble">拖拉瞄準同色波波・放開即射！</div>
+        </div>
       </div>
 
       <!-- Bottom-Right Ultimate Skill Button -->
@@ -105,7 +162,7 @@
 
       <!-- Subtle bottom control hint -->
       <div id="control-hint" class="control-hint hidden" aria-hidden="true">
-        滑鼠／拖拉瞄準・點擊發射・右鍵／空白鍵換波・Q 必殺技
+        滑鼠／拖拉瞄準・點擊發射・右鍵／空白鍵換波・Q 必殺技・直接撳動物摸摸頭！
       </div>
 
       <!-- Level Select Dialog -->
@@ -114,14 +171,42 @@
           <h1 id="levels-dialog-title" class="dialog-title">🗺️ 選擇冒險關卡</h1>
           <button id="btn-close-levels" type="button" class="close-btn" aria-label="關閉關卡選單">✕</button>
         </div>
+        <div class="mode-shortcut-row">
+          <button id="btn-mode-endless-dlg" type="button" class="btn btn-secondary">♾️ 無盡生存模式</button>
+          <button id="btn-mode-daily-dlg" type="button" class="btn btn-secondary">📅 今日挑戰關</button>
+          <button id="btn-mode-story-dlg" type="button" class="btn btn-ghost">📖 故事圖鑑</button>
+        </div>
         <div class="preview-toggle-row">
           <label class="toggle-label">
             <input id="chk-unlock-all" type="checkbox" />
             <span>自由選關（全部解鎖預覽）</span>
           </label>
-          <span class="toggle-note">可以隨時試晒 6 隻小動物同專屬必殺技！</span>
+          <span class="toggle-note">可以隨時試晒 9 隻小動物同專屬必殺技！</span>
         </div>
         <div id="levels-grid" class="levels-grid"></div>
+      </dialog>
+
+      <!-- 3D Wardrobe Dialog -->
+      <dialog id="wardrobe-dialog" class="cute-dialog" closedby="any" aria-labelledby="wardrobe-dialog-title">
+        <div class="dialog-header">
+          <h1 id="wardrobe-dialog-title" class="dialog-title">🎀 3D 角色換裝衣櫃</h1>
+          <button id="btn-close-wardrobe" type="button" class="close-btn" aria-label="關閉換裝衣櫃">✕</button>
+        </div>
+        <div class="preview-toggle-row">
+          <span class="coin-chip">🪙 目前擁有：<strong id="wardrobe-coins">0</strong> 金幣</span>
+          <span class="toggle-note">換上 3D 配件會跟住小動物個頭一齊郁！</span>
+        </div>
+        <div id="wardrobe-grid" class="wardrobe-grid"></div>
+      </dialog>
+
+      <!-- Story Codex Dialog -->
+      <dialog id="story-dialog" class="cute-dialog" closedby="any" aria-labelledby="story-dialog-title">
+        <div class="dialog-header">
+          <h1 id="story-dialog-title" class="dialog-title">📖 彩虹泡泡森林傳說</h1>
+          <button id="btn-close-story" type="button" class="close-btn" aria-label="關閉故事圖鑑">✕</button>
+        </div>
+        <p id="story-prologue" class="story-prologue"></p>
+        <div id="story-chapters" class="story-chapters"></div>
       </dialog>
 
       <!-- Win / Lose Result Dialog -->
@@ -130,6 +215,7 @@
         <h1 id="result-title" class="dialog-title">過關大成功！</h1>
         <div id="result-stars" class="result-stars" aria-label="獲得星數"></div>
         <p id="result-quote" class="result-quote">喵～你好勁呀！</p>
+        <p id="result-story-outro" class="result-story-outro hidden"></p>
         <div class="result-stats">
           <div class="stat-box">
             <span>分數</span>
@@ -139,6 +225,10 @@
             <span>最高連擊</span>
             <strong id="result-combo">0x</strong>
           </div>
+          <div class="stat-box" id="stat-coins-box">
+            <span>賺到金幣</span>
+            <strong id="result-coins">+0 🪙</strong>
+          </div>
           <div class="stat-box" id="stat-bonus-box">
             <span>獎勵加分</span>
             <strong id="result-bonus">+0</strong>
@@ -147,6 +237,7 @@
         <div class="result-actions">
           <button id="btn-result-next" type="button" class="btn btn-primary">下一關 ➜</button>
           <button id="btn-result-retry" type="button" class="btn btn-secondary">再玩一次</button>
+          <button id="btn-result-wardrobe" type="button" class="btn btn-ghost">🎀 換裝</button>
           <button id="btn-result-levels" type="button" class="btn btn-ghost">關卡地圖</button>
         </div>
       </dialog>

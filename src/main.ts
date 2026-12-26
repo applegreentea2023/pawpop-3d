@@ -1,4 +1,5 @@
 import './style.css';
+import { HapticsManager } from './audio/HapticsManager';
 import { SoundManager } from './audio/SoundManager';
 import { GameEngine } from './game/engine';
 import { LAUNCHER_X, LAUNCHER_Y } from './game/hexGrid';
@@ -8,20 +9,49 @@ import { HudController } from './ui/HudController';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const sound = new SoundManager();
+const haptics = new HapticsManager();
 const scene = new SceneManager(canvas);
+
+let pendingIntroLevelKey = '';
 
 const hud = new HudController({
   onStartAdventure: () => {
     sound.unlock();
     const save = engine.getSave();
+    pendingIntroLevelKey = `story-${save.unlockedLevel}`;
     engine.startLevel(save.unlockedLevel);
+  },
+  onStartEndless: () => {
+    sound.unlock();
+    pendingIntroLevelKey = 'endless';
+    engine.startEndless();
+  },
+  onStartDaily: () => {
+    sound.unlock();
+    pendingIntroLevelKey = 'daily';
+    engine.startDaily();
   },
   onSelectLevel: (levelId) => {
     sound.unlock();
+    pendingIntroLevelKey = `story-${levelId}`;
     engine.startLevel(levelId);
   },
   onToggleUnlockAll: (enabled) => {
     engine.setUnlockAllPreview(enabled);
+  },
+  onBuyOrEquipAccessory: (animalId, accId) => {
+    sound.unlock();
+    const res = engine.buyOrEquipAccessory(animalId, accId);
+    if (res.ok) {
+      scene.setAnimalAccessory(res.equipped);
+      scene.triggerPetAnim();
+      haptics.trigger('pet');
+    }
+  },
+  onToggleHaptics: () => {
+    const enabled = engine.toggleHaptics();
+    haptics.setEnabled(enabled);
+    if (enabled) haptics.trigger('shoot');
   },
   onRestart: () => {
     sound.unlock();
@@ -47,13 +77,22 @@ const hud = new HudController({
   onPauseChanged: (paused) => {
     engine.setPaused(paused);
   },
+  onDismissIntro: () => {
+    const save = engine.getSave();
+    if (engine.getMode() === 'story' && engine.getLevel().id === 1 && !save.tutorialCompleted) {
+      hud.setTutorialVisible(true);
+    }
+  },
 });
 
 const engine = new GameEngine({
   onLevelLoaded: (level) => {
     scene.resetBoardVisuals();
     scene.applyLevelTheme(level);
+    scene.setAnimalAccessory(engine.getEquippedAccessory(level.animalId));
     sound.setBgmTheme(level.animalId);
+    sound.setFeverMode(false);
+    scene.setFeverMode(false);
   },
   onGridChanged: (grid, ceilingSteps) => {
     scene.syncGrid(grid, ceilingSteps);
@@ -75,6 +114,19 @@ const engine = new GameEngine({
   },
   onIceCracks: (events) => {
     scene.handleIceCracks(events);
+  },
+  onChainBreaks: (events) => {
+    scene.handleChainBreaks(events);
+  },
+  onBossDamages: (events) => {
+    scene.handleBossDamages(events);
+  },
+  onPortalWarp: (ev) => {
+    scene.handlePortalWarp(ev);
+  },
+  onFeverChanged: (active) => {
+    scene.setFeverMode(active);
+    sound.setFeverMode(active);
   },
   onSpecialTriggers: (events) => {
     scene.handleSpecialTriggers(events);
@@ -103,6 +155,9 @@ const engine = new GameEngine({
   },
   onCeilingDrop: () => {
     scene.triggerCeilingDropAnim();
+  },
+  onHaptic: (kind) => {
+    haptics.trigger(kind);
   },
   onSound: (kind, arg) => {
     switch (kind) {
@@ -136,6 +191,21 @@ const engine = new GameEngine({
       case 'ice':
         sound.playIceCrack();
         break;
+      case 'chain':
+        sound.playChainBreak();
+        break;
+      case 'portal':
+        sound.playPortalWarp();
+        break;
+      case 'bossHit':
+        sound.playBossHit();
+        break;
+      case 'fever':
+        sound.playFeverStart();
+        break;
+      case 'coin':
+        sound.playCoin();
+        break;
       case 'skillReady':
         sound.playSkillReady();
         break;
@@ -160,17 +230,32 @@ const engine = new GameEngine({
     scene.setTitleShowcase(snapshot.phase === 'title');
     scene.setCeilingWarning(snapshot.phase === 'playing' ? snapshot.shotsUntilDrop : 99);
     hud.update(snapshot);
+    if (snapshot.phase === 'playing' && pendingIntroLevelKey) {
+      pendingIntroLevelKey = '';
+      hud.showIntroCutscene(snapshot);
+    }
   },
   onVictoryConfetti: () => {
     scene.vfx.spawnVictoryConfetti();
   },
 });
 
-sound.setMuted(engine.isMuted());
-sound.setBgmMuted(engine.isBgmMuted());
+const initialSave = engine.getSave();
+sound.setMuted(initialSave.muted);
+sound.setBgmMuted(initialSave.bgmMuted);
+haptics.setEnabled(initialSave.hapticsEnabled);
 engine.bootTitle();
 
-// Pointer & touch aim / shoot / swap pedestal detection
+// Register offline PWA Service Worker in production builds
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {
+      // ignore registration errors on unsupported environments
+    });
+  });
+}
+
+// Pointer & touch aim / shoot / swap pedestal / pet animal detection
 const updateAimFromPointer = (clientX: number, clientY: number) => {
   const rect = canvas.getBoundingClientRect();
   const nx = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
@@ -217,6 +302,7 @@ canvas.addEventListener('pointerdown', (e) => {
 
   if (isClickOnAnimal(e.clientX, e.clientY)) {
     scene.triggerPetAnim();
+    haptics.trigger('pet');
     sound.playPop(4);
     return;
   }
@@ -225,6 +311,8 @@ canvas.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'touch') {
     activeTouchPointerId = e.pointerId;
   } else {
+    hud.setTutorialVisible(false);
+    engine.markTutorialCompleted();
     engine.shoot();
   }
 });
@@ -233,6 +321,8 @@ canvas.addEventListener('pointerup', (e) => {
   if (e.pointerType === 'touch' && activeTouchPointerId === e.pointerId) {
     activeTouchPointerId = null;
     if (engine.getPhase() === 'playing' && !hud.isModalOpen()) {
+      hud.setTutorialVisible(false);
+      engine.markTutorialCompleted();
       engine.shoot();
     }
   }

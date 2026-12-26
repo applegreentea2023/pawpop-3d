@@ -69,6 +69,9 @@ const KEY_MODE: Record<AnimalId, 'green' | 'magenta'> = {
   panda: 'magenta',
   penguin: 'green',
   snake: 'magenta',
+  capybara: 'green',
+  fox: 'green',
+  owl: 'green',
 };
 
 interface PartCutSpec {
@@ -95,7 +98,7 @@ interface SliceSpec {
 }
 
 // Verified silhouette cut regions in original 1024x1024 top-down normalized coordinates
-const SLICE_SPECS: Record<AnimalId, SliceSpec> = {
+const SLICE_SPECS: Partial<Record<AnimalId, SliceSpec>> = {
   cat: {
     neckY: 0.515,
     headCx: 0.49,
@@ -569,6 +572,9 @@ function evalPartWeight(
 
 function sliceAnimalRigLayers(animalId: AnimalId, raw: ProcessedCutoutRaw): AnimalRigLayers {
   const spec = SLICE_SPECS[animalId];
+  if (!spec) {
+    throw new Error(`No 2D slice spec for animal: ${animalId}`);
+  }
   const { croppedCanvas, w, h, minX, minY, pad, cropMap, aspect } = raw;
   const outW = croppedCanvas.width;
   const outH = croppedCanvas.height;

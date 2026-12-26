@@ -389,6 +389,126 @@ export class VfxSystem {
       this.spawnPenguinStormUltimate(trigger.targets);
     } else if (trigger.animalId === 'snake' && trigger.pathPoints) {
       this.spawnSnakeSerpentUltimate(trigger.pathPoints);
+    } else if (trigger.animalId === 'capybara') {
+      this.spawnCapybaraWaveUltimate(trigger.y);
+    } else if (trigger.animalId === 'fox' && trigger.pathPoints) {
+      this.spawnDogBeamUltimate(trigger.pathPoints);
+    } else if (trigger.animalId === 'owl' && trigger.targets) {
+      this.spawnPenguinStormUltimate(trigger.targets);
+    }
+  }
+
+  public spawnChainShatter(x: number, y: number): void {
+    this.addRing(x, y, 0.5, '#ffe07d', 2.4, 0.32);
+    for (let i = 0; i < 12; i++) {
+      const ang = (Math.PI * 2 * i) / 12 + Math.random() * 0.2;
+      const spd = 3.0 + Math.random() * 4.2;
+      this.addParticle(
+        this.shardGeo,
+        i % 2 === 0 ? '#dbe5f0' : '#ffcf54',
+        true,
+        x,
+        y,
+        0.5,
+        Math.cos(ang) * spd,
+        Math.sin(ang) * spd + 1.8,
+        1 + Math.random() * 2,
+        0.48,
+        0.95,
+        0.08,
+        12
+      );
+    }
+  }
+
+  public spawnPortalWarp(fromX: number, fromY: number, toX: number, toY: number): void {
+    this.addRing(fromX, fromY, 0.5, '#c875ff', 2.8, 0.36);
+    this.addRing(toX, toY, 0.5, '#66f2ff', 3.0, 0.4);
+    for (let i = 0; i < 12; i++) {
+      const ang = (Math.PI * 2 * i) / 12;
+      this.addParticle(
+        this.starGeo,
+        i % 2 === 0 ? '#c875ff' : '#66f2ff',
+        true,
+        toX,
+        toY,
+        0.55,
+        Math.cos(ang) * 4.5,
+        Math.sin(ang) * 4.5,
+        1.2,
+        0.4,
+        1.05,
+        0.04,
+        2
+      );
+    }
+  }
+
+  public spawnBossHit(x: number, y: number, defeated: boolean): void {
+    if (defeated) {
+      this.spawnBombExplosion(x, y);
+      this.spawnRainbowBurst(x, y);
+      return;
+    }
+    this.addRing(x, y, 0.58, '#ffd23f', 3.2, 0.35);
+    for (let i = 0; i < 10; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      this.addParticle(
+        this.starGeo,
+        '#ffe066',
+        true,
+        x,
+        y,
+        0.58,
+        Math.cos(ang) * 5.0,
+        Math.sin(ang) * 5.0,
+        1.5,
+        0.42,
+        1.1,
+        0.05,
+        5
+      );
+    }
+  }
+
+  private spawnCapybaraWaveUltimate(y: number): void {
+    const waveMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#ffbd3d').multiplyScalar(1.65),
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const wave = new THREE.Mesh(new THREE.BoxGeometry(10.8, 2.0, 0.35), waveMat);
+    wave.position.set(0, y - 0.5, 0.62);
+    this.group.add(wave);
+    this.customs.push({
+      obj: wave,
+      age: 0,
+      life: 0.65,
+      onUpdate: (t) => {
+        wave.position.y = y - 0.8 + t * 2.6;
+        waveMat.opacity = Math.max(0, 1 - t * 1.1);
+      },
+    });
+    for (let i = 0; i < 24; i++) {
+      this.addParticle(
+        this.dropletGeo,
+        i % 3 === 0 ? '#ffbc24' : '#74f0eb',
+        true,
+        -4.8 + Math.random() * 9.6,
+        y - 0.4 + Math.random() * 1.2,
+        0.65,
+        (Math.random() - 0.5) * 6,
+        3.2 + Math.random() * 5.5,
+        1.5,
+        0.65,
+        1.2,
+        0.1,
+        9
+      );
     }
   }
 

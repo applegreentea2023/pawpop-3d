@@ -364,9 +364,12 @@ describe('regression tests: aim parity, green shots & special triggers', () => {
     expect(boltRes.triggers.length).toBe(0);
   });
 
-  it('parses all 6 levels (9-11 rows) with exact 10/9 column counts and safe bottom clearance', () => {
-    expect(LEVELS).toHaveLength(6);
+  it('parses all 9 levels (9-11 rows) with exact 10/9 column counts and safe bottom clearance', () => {
+    expect(LEVELS).toHaveLength(9);
     expect(LEVELS[5].animalId).toBe('snake');
+    expect(LEVELS[6].animalId).toBe('capybara');
+    expect(LEVELS[7].animalId).toBe('fox');
+    expect(LEVELS[8].animalId).toBe('owl');
     for (const lvl of LEVELS) {
       expect(lvl.layout.length).toBeGreaterThanOrEqual(9);
       expect(lvl.layout.length).toBeLessThanOrEqual(11);

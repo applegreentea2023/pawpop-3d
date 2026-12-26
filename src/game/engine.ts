@@ -9,30 +9,41 @@ import {
   computeAimTrajectory,
   computeBeamHits,
   computeSerpentHits,
+  cycleChameleonBubbles,
   findSnapCell,
   getCeilingY,
   getColsForRow,
   getLowestBubbleY,
   getRemainingColors,
+  hasClearableBubbles,
   hexToWorld,
+  insertEndlessWave,
   resolveImpact,
   resolveRemovalSet,
   resolveSingleClusterRainbow,
   stepProjectile,
 } from './hexGrid';
 import { BUBBLE_COLORS, LEVELS, allocateCellId, getLevelById, parseLevelGrid } from './levels';
+import { ACCESSORIES, createEndlessLevel, generateDailyLevel, getTodayDateKey } from './modes';
 import type {
+  AccessoryId,
   AimPreview,
+  AnimalId,
   AnimalMood,
+  BossDamageEvent,
   BubbleColor,
   CellBubble,
+  ChainBreakEvent,
+  ChameleonShiftEvent,
   DropEvent,
   FloatingTextEvent,
+  GameMode,
   GamePhase,
   HudSnapshot,
   IceCrackEvent,
   LevelConfig,
   PopEvent,
+  PortalWarpEvent,
   ProjectileState,
   QueueBubble,
   ResolutionResult,
@@ -44,6 +55,7 @@ import type {
 const SAVE_KEY = 'pawpop3d_save_v1';
 const SKILL_CHARGE_PER_POP = 3.2;
 const SKILL_CHARGE_PER_DROP = 1.8;
+const FEVER_DURATION = 12.0;
 
 export interface EngineCallbacks {
   onLevelLoaded: (level: LevelConfig) => void;
@@ -54,6 +66,11 @@ export interface EngineCallbacks {
   onPopEvents: (events: PopEvent[]) => void;
   onDropEvents: (events: DropEvent[]) => void;
   onIceCracks: (events: IceCrackEvent[]) => void;
+  onChainBreaks?: (events: ChainBreakEvent[]) => void;
+  onBossDamages?: (events: BossDamageEvent[]) => void;
+  onPortalWarp?: (event: PortalWarpEvent) => void;
+  onChameleonShifts?: (events: ChameleonShiftEvent[]) => void;
+  onFeverChanged?: (active: boolean) => void;
   onSpecialTriggers: (events: SpecialTriggerEvent[]) => void;
   onFloatingText: (event: FloatingTextEvent) => void;
   onAnimalMood: (mood: AnimalMood) => void;
@@ -63,6 +80,7 @@ export interface EngineCallbacks {
   onSwapAnim?: () => void;
   onSkillReady?: () => void;
   onCeilingDrop: (ceilingSteps: number) => void;
+  onHaptic?: (kind: 'shoot' | 'pop' | 'special' | 'ceilingWarn' | 'fever' | 'win' | 'pet') => void;
   onSound: (
     kind:
       | 'shoot'
@@ -75,6 +93,11 @@ export interface EngineCallbacks {
       | 'lightning'
       | 'rainbow'
       | 'ice'
+      | 'chain'
+      | 'portal'
+      | 'bossHit'
+      | 'fever'
+      | 'coin'
       | 'skillReady'
       | 'ultimate'
       | 'ceilingWarn'
@@ -95,18 +118,41 @@ function loadSave(): SaveProgress {
     muted: false,
     bgmMuted: false,
     unlockAllPreview: false,
+    coins: 0,
+    unlockedAccessories: ['none'],
+    equippedAccessories: {},
+    endlessBestScore: 0,
+    endlessBestWave: 1,
+    dailyRecords: {},
+    hapticsEnabled: true,
+    tutorialCompleted: false,
   };
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<SaveProgress>;
+    const stars = parsed.stars ?? {};
+    const totalStars = Object.values(stars).reduce((acc, s) => acc + (Number(s) || 0), 0);
+    // Retroactive starter coins for existing v1 players
+    const coins = typeof parsed.coins === 'number' ? parsed.coins : Math.max(0, totalStars * 20);
+    const unlockedAccessories = Array.isArray(parsed.unlockedAccessories)
+      ? Array.from(new Set<AccessoryId>(['none', ...parsed.unlockedAccessories]))
+      : ['none' as AccessoryId];
     return {
       unlockedLevel: Math.max(1, Math.min(LEVELS.length, parsed.unlockedLevel ?? 1)),
-      stars: parsed.stars ?? {},
+      stars,
       highScores: parsed.highScores ?? {},
       muted: Boolean(parsed.muted),
       bgmMuted: Boolean(parsed.bgmMuted),
       unlockAllPreview: Boolean(parsed.unlockAllPreview),
+      coins,
+      unlockedAccessories,
+      equippedAccessories: parsed.equippedAccessories ?? {},
+      endlessBestScore: Number(parsed.endlessBestScore ?? 0),
+      endlessBestWave: Number(parsed.endlessBestWave ?? 1),
+      dailyRecords: parsed.dailyRecords ?? {},
+      hapticsEnabled: parsed.hapticsEnabled !== false,
+      tutorialCompleted: Boolean(parsed.tutorialCompleted),
     };
   } catch {
     return defaults;
@@ -125,6 +171,8 @@ export class GameEngine {
   private callbacks: EngineCallbacks;
   private save: SaveProgress;
   private phase: GamePhase = 'title';
+  private mode: GameMode = 'story';
+  private wave = 1;
   private level: LevelConfig = LEVELS[0];
   private grid: Map<string, CellBubble> = new Map();
   private nextCellId = 1;
@@ -143,12 +191,17 @@ export class GameEngine {
   private ceilingSteps = 0;
   private skillCharge = 0;
   private armedUltimate = false;
+  private feverMeter = 0;
+  private feverActive = false;
+  private feverTimeLeft = 0;
+  private bossDefeats = 0;
   private inDanger = false;
   private resolveWaitTimer = 0;
   private lastShotResolvedAnything = false;
 
   private winStars = 0;
   private winBonus = 0;
+  private earnedCoins = 0;
   private scheduledTimers: number[] = [];
 
   constructor(callbacks: EngineCallbacks) {
@@ -157,7 +210,56 @@ export class GameEngine {
   }
 
   getSave(): SaveProgress {
-    return { ...this.save, stars: { ...this.save.stars }, highScores: { ...this.save.highScores } };
+    return {
+      ...this.save,
+      stars: { ...this.save.stars },
+      highScores: { ...this.save.highScores },
+      unlockedAccessories: [...this.save.unlockedAccessories],
+      equippedAccessories: { ...this.save.equippedAccessories },
+      dailyRecords: { ...this.save.dailyRecords },
+    };
+  }
+
+  getMode(): GameMode {
+    return this.mode;
+  }
+
+  getEquippedAccessory(animalId: AnimalId = this.level.animalId): AccessoryId {
+    return this.save.equippedAccessories[animalId] ?? 'none';
+  }
+
+  buyOrEquipAccessory(animalId: AnimalId, accId: AccessoryId): { ok: boolean; equipped: AccessoryId } {
+    const meta = ACCESSORIES.find((a) => a.id === accId);
+    if (!meta) return { ok: false, equipped: this.getEquippedAccessory(animalId) };
+    if (!this.save.unlockedAccessories.includes(accId)) {
+      if (this.save.coins < meta.price) {
+        return { ok: false, equipped: this.getEquippedAccessory(animalId) };
+      }
+      this.save.coins -= meta.price;
+      this.save.unlockedAccessories.push(accId);
+      this.callbacks.onSound('coin');
+    } else {
+      this.callbacks.onSound('swap');
+    }
+    this.save.equippedAccessories[animalId] = accId;
+    persistSave(this.save);
+    this.emitHud();
+    return { ok: true, equipped: accId };
+  }
+
+  toggleHaptics(): boolean {
+    this.save.hapticsEnabled = !this.save.hapticsEnabled;
+    persistSave(this.save);
+    this.emitHud();
+    return this.save.hapticsEnabled;
+  }
+
+  markTutorialCompleted(): void {
+    if (!this.save.tutorialCompleted) {
+      this.save.tutorialCompleted = true;
+      persistSave(this.save);
+      this.emitHud();
+    }
   }
 
   getPhase(): GamePhase {
@@ -201,15 +303,34 @@ export class GameEngine {
   }
 
   bootTitle(): void {
-    this.loadLevelInternal(1, 'title');
+    this.mode = 'story';
+    this.loadLevelConfig(getLevelById(1), 'title');
   }
 
   startLevel(levelId: number): void {
-    this.loadLevelInternal(levelId, 'playing');
+    this.mode = 'story';
+    this.loadLevelConfig(getLevelById(levelId), 'playing');
+  }
+
+  startEndless(animalId?: AnimalId): void {
+    this.mode = 'endless';
+    const chosen = animalId ?? this.level.animalId ?? 'cat';
+    this.loadLevelConfig(createEndlessLevel(chosen), 'playing');
+  }
+
+  startDaily(dateKey = getTodayDateKey()): void {
+    this.mode = 'daily';
+    this.loadLevelConfig(generateDailyLevel(dateKey), 'playing');
   }
 
   restartLevel(): void {
-    this.loadLevelInternal(this.level.id, 'playing');
+    if (this.mode === 'endless') {
+      this.startEndless(this.level.animalId);
+    } else if (this.mode === 'daily') {
+      this.startDaily(this.level.dailyDate ?? getTodayDateKey());
+    } else {
+      this.loadLevelConfig(getLevelById(this.level.id), 'playing');
+    }
   }
 
   setPaused(paused: boolean): void {
@@ -235,9 +356,10 @@ export class GameEngine {
     this.scheduledTimers = [];
   }
 
-  private loadLevelInternal(levelId: number, phase: GamePhase): void {
+  private loadLevelConfig(level: LevelConfig, phase: GamePhase): void {
     this.clearTimers();
-    this.level = getLevelById(levelId);
+    this.level = level;
+    this.wave = 1;
     const parsed = parseLevelGrid(this.level);
     this.grid = parsed.grid;
     this.nextCellId = parsed.nextId;
@@ -250,10 +372,15 @@ export class GameEngine {
     this.shotsUntilDrop = this.level.ceilingInterval;
     this.skillCharge = 0;
     this.armedUltimate = false;
+    this.setFeverActive(false);
+    this.feverMeter = 0;
+    this.feverTimeLeft = 0;
+    this.bossDefeats = 0;
     this.inDanger = false;
     this.resolveWaitTimer = 0;
     this.winStars = 0;
     this.winBonus = 0;
+    this.earnedCoins = 0;
     this.aimAngle = Math.PI / 2;
     this.phase = phase;
 
@@ -267,6 +394,26 @@ export class GameEngine {
     this.callbacks.onAnimalMood('idle');
     this.emitAim();
     this.emitHud();
+  }
+
+  private setFeverActive(active: boolean): void {
+    if (this.feverActive === active) return;
+    this.feverActive = active;
+    this.callbacks.onFeverChanged?.(active);
+    if (active) {
+      this.feverTimeLeft = FEVER_DURATION;
+      this.callbacks.onSound('fever');
+      this.callbacks.onHaptic?.('fever');
+      this.callbacks.onAnimalMood('cheer');
+      this.callbacks.onFloatingText({
+        text: '🔥 FEVER TIME ×2!!',
+        subText: '雙倍分數・角色熱舞打氣!',
+        x: 0,
+        y: 1.0,
+        color: '#ffef52',
+        scale: 1.38,
+      });
+    }
   }
 
   private pickNextQueueBubble(forceNormal = false): QueueBubble {
@@ -392,6 +539,7 @@ export class GameEngine {
     this.nextBubble = this.pickNextQueueBubble(false);
 
     this.callbacks.onSound('shoot');
+    this.callbacks.onHaptic?.('shoot');
     this.callbacks.onShootAnim(false);
     this.callbacks.onQueueChanged(this.currentBubble, this.nextBubble, this.armedUltimate);
     this.callbacks.onProjectilesUpdated(this.projectiles);
@@ -535,6 +683,43 @@ export class GameEngine {
       });
       this.applyResolution(res, true);
       this.resolveWaitTimer = 0.55;
+    } else if (animalId === 'fox') {
+      // Twin angled Kitsune Fire beams!
+      const hitMap = new Map<number, CellBubble>();
+      const paths: Array<{ x: number; y: number }> = [];
+      for (const off of [-0.14, 0.14]) {
+        const ang = Math.max(MIN_AIM_ANGLE, Math.min(MAX_AIM_ANGLE, this.aimAngle + off));
+        const b = computeBeamHits(this.grid, LAUNCHER_X, LAUNCHER_Y, ang, this.ceilingSteps, 0.62, 0, 5);
+        b.hitCells.forEach((c) => hitMap.set(c.id, c));
+        paths.push(...b.pathPoints);
+      }
+      const seeds = Array.from(hitMap.values()).slice(0, 8).map((cell, i) => ({
+        cell,
+        cause: 'ultimate' as const,
+        delayMs: 25 + i * 24,
+      }));
+      const trigger: SpecialTriggerEvent = {
+        type: 'ultimate',
+        animalId: 'fox',
+        x: LAUNCHER_X,
+        y: LAUNCHER_Y,
+        angle: this.aimAngle,
+        pathPoints: paths,
+      };
+      const res = resolveRemovalSet(this.grid, seeds, this.ceilingSteps, [trigger], true);
+      this.callbacks.onCameraShake(0.55);
+      this.callbacks.onHitStop(0.042);
+      this.callbacks.onHaptic?.('special');
+      this.callbacks.onFloatingText({
+        text: '🦊 狐火雙翼烈焰!',
+        subText: `橫掃 ${seeds.length} 粒目標!`,
+        x: 0,
+        y: 0.6,
+        color: '#ff6d4d',
+        scale: 1.28,
+      });
+      this.applyResolution(res, true);
+      this.resolveWaitTimer = 0.55;
     }
 
     this.emitAim();
@@ -545,6 +730,7 @@ export class GameEngine {
     const animalId = this.level.animalId;
     this.skillCharge = 0;
     this.callbacks.onSound('ultimate', animalId);
+    this.callbacks.onHaptic?.('special');
     this.callbacks.onAnimalMood('cast');
     this.callbacks.onShootAnim(true);
 
@@ -552,7 +738,7 @@ export class GameEngine {
       // Balanced Bamboo Quake: destroy lowest 1 occupied row (+ cracks frost above!)
       const rowSet = new Set<number>();
       for (const cell of this.grid.values()) {
-        rowSet.add(cell.row);
+        if (cell.special !== 'portal') rowSet.add(cell.row);
       }
       const sortedRows = Array.from(rowSet).sort((a, b) => b - a);
       const targetRows = sortedRows.slice(0, 1);
@@ -561,7 +747,7 @@ export class GameEngine {
         const cols = getColsForRow(r);
         for (let c = 0; c < cols; c++) {
           const cell = this.grid.get(cellKey(r, c));
-          if (cell) {
+          if (cell && cell.special !== 'portal') {
             seeds.push({ cell, cause: 'ultimate', delayMs: 40 + Math.abs(c - 4.5) * 32 });
           }
         }
@@ -587,6 +773,68 @@ export class GameEngine {
       });
       this.applyResolution(res, true);
       this.resolveWaitTimer = 0.5;
+    } else if (animalId === 'capybara') {
+      // Yuzu Onsen Tidal Wave: sweeps lowest 8 clearable bubbles!
+      const lowest = Array.from(this.grid.values())
+        .filter((c) => c.special !== 'portal')
+        .sort((a, b) => b.row - a.row || Math.abs(a.col - 4.5) - Math.abs(b.col - 4.5))
+        .slice(0, 8);
+      const avgY = lowest.length > 0 ? hexToWorld(lowest[0].row, 0, this.ceilingSteps).y : 0;
+      const seeds = lowest.map((cell, idx) => ({ cell, cause: 'ultimate' as const, delayMs: 40 + idx * 28 }));
+      const trigger: SpecialTriggerEvent = {
+        type: 'ultimate',
+        animalId: 'capybara',
+        x: 0,
+        y: avgY,
+      };
+      const res = resolveRemovalSet(this.grid, seeds, this.ceilingSteps, [trigger], true);
+      this.callbacks.onCameraShake(0.5);
+      this.callbacks.onHitStop(0.04);
+      this.callbacks.onFloatingText({
+        text: '🍊 柚子溫泉大浪!',
+        subText: `沖走 ${lowest.length} 粒目標!`,
+        x: 0,
+        y: avgY + 0.9,
+        color: '#ffbc36',
+        scale: 1.28,
+      });
+      this.applyResolution(res, true);
+      this.resolveWaitTimer = 0.55;
+    } else if (animalId === 'owl') {
+      // Starlight Wisdom Storm: smart priority lock on Boss / Chained / Chameleon / Lowest (7 targets!)
+      const candidates = Array.from(this.grid.values())
+        .filter((c) => c.special !== 'portal')
+        .sort((a, b) => {
+          const pri = (c: CellBubble) =>
+            (c.bossHP ? 400 : 0) + (c.chainHP ? 220 : 0) + (c.chameleon ? 140 : 0) + c.row * 10;
+          return pri(b) - pri(a);
+        })
+        .slice(0, 7);
+      const seeds = candidates.map((cell, idx) => ({ cell, cause: 'ultimate' as const, delayMs: 120 + idx * 32 }));
+      const targets = candidates.map((cell) => {
+        const pos = hexToWorld(cell.row, cell.col, this.ceilingSteps);
+        return { x: pos.x, y: pos.y, color: cell.color };
+      });
+      const trigger: SpecialTriggerEvent = {
+        type: 'ultimate',
+        animalId: 'owl',
+        x: 0,
+        y: 1.6,
+        targets,
+      };
+      const res = resolveRemovalSet(this.grid, seeds, this.ceilingSteps, [trigger], true);
+      this.callbacks.onCameraShake(0.48);
+      this.callbacks.onHitStop(0.04);
+      this.callbacks.onFloatingText({
+        text: '🦉 星月智慧風暴!',
+        subText: `精準鎖定 ${targets.length} 粒重點目標!`,
+        x: 0,
+        y: 1.6,
+        color: '#d4b5ff',
+        scale: 1.28,
+      });
+      this.applyResolution(res, true);
+      this.resolveWaitTimer = 0.65;
     } else if (animalId === 'penguin') {
       // Balanced Aurora Ice Storm: up to 7 lowest bubbles of the most frequent normal color!
       const counts = new Map<BubbleColor, number>();
@@ -643,6 +891,16 @@ export class GameEngine {
   update(dt: number): void {
     if (this.phase !== 'playing') return;
 
+    if (this.feverActive) {
+      this.feverTimeLeft = Math.max(0, this.feverTimeLeft - dt);
+      this.feverMeter = Math.round((this.feverTimeLeft / FEVER_DURATION) * 100);
+      if (this.feverTimeLeft <= 0) {
+        this.setFeverActive(false);
+        this.feverMeter = 0;
+        this.emitHud();
+      }
+    }
+
     if (this.projectiles.length > 0) {
       const remaining: ProjectileState[] = [];
       let anyHit = false;
@@ -658,6 +916,18 @@ export class GameEngine {
         const step = stepProjectile(proj, this.grid, this.ceilingSteps, dt, speed);
         if (step.bouncedWall) {
           this.callbacks.onSound('bounce');
+        }
+        if (step.warpedPortal) {
+          this.callbacks.onSound('portal');
+          this.callbacks.onHaptic?.('special');
+          this.callbacks.onPortalWarp?.(step.warpedPortal);
+          this.callbacks.onFloatingText({
+            text: '🌀 穿門妙射!',
+            x: step.warpedPortal.toX,
+            y: step.warpedPortal.toY + 0.5,
+            color: '#c49eff',
+            scale: 1.0,
+          });
         }
 
         if (step.hit) {
@@ -742,7 +1012,7 @@ export class GameEngine {
         ? resolveSingleClusterRainbow(this.grid, snappedBubble, this.ceilingSteps)
         : resolveImpact(this.grid, snappedBubble, this.ceilingSteps);
 
-    if (res.pops.length > 0) {
+    if (res.pops.length > 0 || res.chainBreaks.length > 0 || res.bossDamages.length > 0) {
       this.lastShotResolvedAnything = true;
       this.applyResolution(res, Boolean(proj.ultimate));
     } else if (res.cracks.length > 0) {
@@ -771,13 +1041,70 @@ export class GameEngine {
       if (this.combo > this.maxCombo) this.maxCombo = this.combo;
     }
 
+    const feverMult = this.feverActive ? 2 : 1;
     const comboMult = Math.min(4.0, 1 + (this.combo - 1) * 0.35);
-    const popPoints = Math.round(res.pops.length * 100 * comboMult);
-    const dropPoints = Math.round(res.drops.length * 160 * comboMult);
-    const chainPoints = res.chainCount * 220;
-    const totalGain = popPoints + dropPoints + chainPoints;
+    const bossBonus = res.bossDamages.filter((b) => b.defeated).length * 1200;
+    const popPoints = Math.round(res.pops.length * 100 * comboMult * feverMult);
+    const dropPoints = Math.round(res.drops.length * 160 * comboMult * feverMult);
+    const chainPoints = res.chainCount * 220 * feverMult;
+    const totalGain = popPoints + dropPoints + chainPoints + bossBonus * feverMult;
 
     this.score += totalGain;
+
+    // Fever meter charges on combos & pops!
+    if (!this.feverActive && (res.pops.length > 0 || res.drops.length > 0)) {
+      const fGain = res.pops.length * 3.8 + res.drops.length * 2.2 + (this.combo >= 2 ? this.combo * 4.5 : 0);
+      this.feverMeter = Math.min(100, this.feverMeter + fGain);
+      if (this.feverMeter >= 100) {
+        this.setFeverActive(true);
+      }
+    }
+
+    if (res.pops.length > 0) {
+      this.callbacks.onHaptic?.(res.triggers.length > 0 || res.bossDamages.some((b) => b.defeated) ? 'special' : 'pop');
+    }
+
+    if (res.chainBreaks.length > 0) {
+      this.callbacks.onSound('chain');
+      this.callbacks.onChainBreaks?.(res.chainBreaks);
+      this.callbacks.onFloatingText({
+        text: '⛓️ 鎖鏈破解!',
+        x: res.chainBreaks[0].x,
+        y: res.chainBreaks[0].y + 0.45,
+        color: '#ffe07d',
+        scale: 1.05,
+      });
+    }
+
+    if (res.bossDamages.length > 0) {
+      this.callbacks.onBossDamages?.(res.bossDamages);
+      for (const bd of res.bossDamages) {
+        if (bd.defeated) {
+          this.bossDefeats++;
+          this.callbacks.onSound('bomb');
+          this.callbacks.onCameraShake(0.6);
+          this.callbacks.onHitStop(0.055);
+          this.callbacks.onFloatingText({
+            text: '👑 BOSS 擊破!!',
+            subText: `+${1200 * feverMult}`,
+            x: bd.x,
+            y: bd.y + 0.65,
+            color: '#ffe042',
+            scale: 1.38,
+          });
+        } else {
+          this.callbacks.onSound('bossHit');
+          this.callbacks.onCameraShake(0.28);
+          this.callbacks.onFloatingText({
+            text: `👑 HP ${bd.remainingHP}/${bd.maxHP}`,
+            x: bd.x,
+            y: bd.y + 0.55,
+            color: '#ffd666',
+            scale: 1.1,
+          });
+        }
+      }
+    }
 
     if (!isFromUltimate) {
       const gainedCharge = res.pops.length * SKILL_CHARGE_PER_POP + res.drops.length * SKILL_CHARGE_PER_DROP + res.chainCount * 4;
@@ -888,43 +1215,73 @@ export class GameEngine {
   private finishTurn(): void {
     if (this.phase !== 'playing') return;
 
-    // Win check!
-    if (this.grid.size === 0) {
-      this.handleVictory();
-      return;
-    }
-
-    // Ceiling drop cadence (only when normal shot didn't finish game)
-    if (!this.lastShotResolvedAnything) {
+    // Endless mode: insert fresh waves instead of winning at 0!
+    if (this.mode === 'endless') {
       this.shotsUntilDrop--;
-      if (this.shotsUntilDrop === 1) {
-        this.callbacks.onSound('ceilingWarn');
-        this.callbacks.onFloatingText({
-          text: '震啊震啊… ⚠️',
-          subText: '天花板就快跌落嚟啦！',
-          x: 0,
-          y: getCeilingY(this.ceilingSteps) - 1.15,
-          color: '#ffe066',
-          scale: 1.1,
-        });
-      }
-      if (this.shotsUntilDrop <= 0) {
-        this.ceilingSteps++;
-        this.shotsUntilDrop = this.level.ceilingInterval;
+      if (this.shotsUntilDrop <= 0 || !hasClearableBubbles(this.grid) || this.grid.size <= 8) {
+        this.wave++;
+        insertEndlessWave(this.grid, this.level.colors, this.wave, allocateCellId);
+        this.shotsUntilDrop = Math.max(4, 7 - Math.floor(this.wave / 3));
+        this.level.subtitle = `第 ${this.wave} 波`;
         this.callbacks.onSound('ceiling');
+        this.callbacks.onHaptic?.('ceilingWarn');
         this.callbacks.onCeilingDrop(this.ceilingSteps);
         this.callbacks.onGridChanged(this.grid, this.ceilingSteps);
-        this.callbacks.onCameraShake(0.3);
+        this.callbacks.onCameraShake(0.35);
         this.callbacks.onFloatingText({
-          text: '天花板降落!',
+          text: `🌊 第 ${this.wave} 波來襲!`,
+          subText: this.wave % 5 === 0 ? '👑 Boss 登場!' : '頂部湧入新泡泡!',
           x: 0,
-          y: 2.5,
-          color: '#ffb0c8',
-          scale: 1.15,
+          y: 2.6,
+          color: '#ffe066',
+          scale: 1.2,
         });
       }
     } else {
-      // Gentle countdown even on pops? Keep it forgiving: only decrement on miss!
+      // Story & Daily win check (ignores portal fixtures!)
+      if (!hasClearableBubbles(this.grid)) {
+        this.handleVictory();
+        return;
+      }
+
+      // Ceiling drop cadence on miss
+      if (!this.lastShotResolvedAnything) {
+        this.shotsUntilDrop--;
+        if (this.shotsUntilDrop === 1) {
+          this.callbacks.onSound('ceilingWarn');
+          this.callbacks.onHaptic?.('ceilingWarn');
+          this.callbacks.onFloatingText({
+            text: '震啊震啊… ⚠️',
+            subText: '天花板就快跌落嚟啦！',
+            x: 0,
+            y: getCeilingY(this.ceilingSteps) - 1.15,
+            color: '#ffe066',
+            scale: 1.1,
+          });
+        }
+        if (this.shotsUntilDrop <= 0) {
+          this.ceilingSteps++;
+          this.shotsUntilDrop = this.level.ceilingInterval;
+          this.callbacks.onSound('ceiling');
+          this.callbacks.onCeilingDrop(this.ceilingSteps);
+          this.callbacks.onGridChanged(this.grid, this.ceilingSteps);
+          this.callbacks.onCameraShake(0.3);
+          this.callbacks.onFloatingText({
+            text: '天花板降落!',
+            x: 0,
+            y: 2.5,
+            color: '#ffb0c8',
+            scale: 1.15,
+          });
+        }
+      }
+    }
+
+    // Chameleon bubbles shift color after every turn!
+    const shifts = cycleChameleonBubbles(this.grid, this.level.colors, this.ceilingSteps);
+    if (shifts.length > 0) {
+      this.callbacks.onChameleonShifts?.(shifts);
+      this.callbacks.onGridChanged(this.grid, this.ceilingSteps);
     }
 
     // Danger / lose check
@@ -951,6 +1308,7 @@ export class GameEngine {
 
   private handleVictory(): void {
     this.phase = 'won';
+    this.setFeverActive(false);
     const remainingBonus = Math.max(0, 6 - this.ceilingSteps) * 300;
     this.winBonus = remainingBonus;
     this.score += remainingBonus;
@@ -958,18 +1316,34 @@ export class GameEngine {
     const [t1, t2, t3] = this.level.starThresholds;
     this.winStars = this.score >= t3 ? 3 : this.score >= t2 ? 2 : this.score >= t1 ? 1 : 1;
 
-    const prevStars = this.save.stars[this.level.id] ?? 0;
-    if (this.winStars > prevStars) this.save.stars[this.level.id] = this.winStars;
+    if (this.mode === 'daily') {
+      const dateKey = this.level.dailyDate ?? getTodayDateKey();
+      const prev = this.save.dailyRecords[dateKey];
+      const firstClear = !prev?.cleared;
+      this.earnedCoins = (firstClear ? 150 : 60) + this.bossDefeats * 15;
+      this.save.coins += this.earnedCoins;
+      this.save.dailyRecords[dateKey] = {
+        score: Math.max(prev?.score ?? 0, this.score),
+        cleared: true,
+      };
+    } else {
+      this.earnedCoins = 60 + this.winStars * 25 + this.bossDefeats * 15;
+      this.save.coins += this.earnedCoins;
 
-    const prevHigh = this.save.highScores[this.level.id] ?? 0;
-    if (this.score > prevHigh) this.save.highScores[this.level.id] = this.score;
+      const prevStars = this.save.stars[this.level.id] ?? 0;
+      if (this.winStars > prevStars) this.save.stars[this.level.id] = this.winStars;
 
-    if (this.level.id >= this.save.unlockedLevel && this.level.id < LEVELS.length) {
-      this.save.unlockedLevel = this.level.id + 1;
+      const prevHigh = this.save.highScores[this.level.id] ?? 0;
+      if (this.score > prevHigh) this.save.highScores[this.level.id] = this.score;
+
+      if (this.level.id >= this.save.unlockedLevel && this.level.id < LEVELS.length) {
+        this.save.unlockedLevel = this.level.id + 1;
+      }
     }
     persistSave(this.save);
 
     this.callbacks.onSound('win');
+    this.callbacks.onHaptic?.('win');
     this.callbacks.onAnimalMood('cheer');
     this.callbacks.onVictoryConfetti();
     this.emitAim();
@@ -978,10 +1352,27 @@ export class GameEngine {
 
   private handleGameOver(): void {
     this.phase = 'lost';
-    const prevHigh = this.save.highScores[this.level.id] ?? 0;
-    if (this.score > prevHigh) {
-      this.save.highScores[this.level.id] = this.score;
+    this.setFeverActive(false);
+    if (this.mode === 'endless') {
+      this.earnedCoins = Math.max(20, Math.floor(this.score / 250));
+      this.save.coins += this.earnedCoins;
+      if (this.score > this.save.endlessBestScore) this.save.endlessBestScore = this.score;
+      if (this.wave > this.save.endlessBestWave) this.save.endlessBestWave = this.wave;
       persistSave(this.save);
+    } else if (this.mode === 'daily') {
+      const dateKey = this.level.dailyDate ?? getTodayDateKey();
+      const prev = this.save.dailyRecords[dateKey];
+      this.save.dailyRecords[dateKey] = {
+        score: Math.max(prev?.score ?? 0, this.score),
+        cleared: Boolean(prev?.cleared),
+      };
+      persistSave(this.save);
+    } else {
+      const prevHigh = this.save.highScores[this.level.id] ?? 0;
+      if (this.score > prevHigh) {
+        this.save.highScores[this.level.id] = this.score;
+        persistSave(this.save);
+      }
     }
     this.callbacks.onSound('lose');
     this.callbacks.onAnimalMood('sad');
@@ -991,7 +1382,7 @@ export class GameEngine {
 
   private emitAim(): void {
     const visible = this.phase === 'playing' && this.projectiles.length === 0 && this.resolveWaitTimer <= 0;
-    if (this.armedUltimate && this.level.animalId === 'dog') {
+    if (this.armedUltimate && (this.level.animalId === 'dog' || this.level.animalId === 'fox')) {
       const beam = computeBeamHits(this.grid, LAUNCHER_X, LAUNCHER_Y, this.aimAngle, this.ceilingSteps, 0.62, 0, 6);
       const preview: AimPreview = {
         points: beam.pathPoints,
@@ -1042,11 +1433,20 @@ export class GameEngine {
   }
 
   emitHud(): void {
+    const highScore =
+      this.mode === 'endless'
+        ? this.save.endlessBestScore
+        : this.mode === 'daily'
+          ? (this.save.dailyRecords[this.level.dailyDate ?? getTodayDateKey()]?.score ?? 0)
+          : (this.save.highScores[this.level.id] ?? 0);
     this.callbacks.onHudUpdate({
       phase: this.phase,
+      mode: this.mode,
+      wave: this.wave,
+      dailyDate: this.level.dailyDate,
       levelId: this.level.id,
       levelName: this.level.name,
-      levelSubtitle: this.level.subtitle,
+      levelSubtitle: this.mode === 'endless' ? `第 ${this.wave} 波` : this.level.subtitle,
       animalId: this.level.animalId,
       animalName: this.level.animalName,
       animalSpecies: this.level.animalSpecies,
@@ -1056,15 +1456,22 @@ export class GameEngine {
       skillDesc: this.level.skillDesc,
       skillMode: this.level.skillMode,
       score: this.score,
-      highScore: this.save.highScores[this.level.id] ?? 0,
+      highScore,
       combo: this.combo,
       maxCombo: this.maxCombo,
       shotsUntilDrop: this.shotsUntilDrop,
       ceilingInterval: this.level.ceilingInterval,
       ceilingSteps: this.ceilingSteps,
-      remainingBubbles: this.grid.size,
+      remainingBubbles: Array.from(this.grid.values()).filter((c) => c.special !== 'portal').length,
       skillCharge: Math.round(this.skillCharge),
       armedUltimate: this.armedUltimate,
+      feverMeter: Math.round(this.feverMeter),
+      feverActive: this.feverActive,
+      feverTimeLeft: this.feverTimeLeft,
+      coins: this.save.coins,
+      earnedCoins: this.earnedCoins,
+      equippedAccessory: this.getEquippedAccessory(),
+      hapticsEnabled: this.save.hapticsEnabled,
       muted: this.save.muted,
       bgmMuted: this.save.bgmMuted,
       inDanger: this.inDanger,
@@ -1074,7 +1481,10 @@ export class GameEngine {
       winBonus: this.winBonus,
       winQuote: this.level.quoteWin,
       loseQuote: this.level.quoteLose,
-      hasNextLevel: this.level.id < LEVELS.length,
+      storyChapter: this.level.storyChapter,
+      storyIntro: this.level.storyIntro,
+      storyOutro: this.level.storyOutro,
+      hasNextLevel: this.mode === 'story' && this.level.id < LEVELS.length,
       nextBubbleColor: this.nextBubble.color,
       nextBubbleSpecial: this.nextBubble.special,
     });

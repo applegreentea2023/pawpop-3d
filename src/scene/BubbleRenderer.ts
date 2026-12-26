@@ -168,12 +168,17 @@ interface CellVisual {
   renderedColor: BubbleColor;
   renderedSpecial: SpecialType;
   renderedHasFrost: boolean;
+  renderedChainHP: number;
+  renderedChameleon: boolean;
+  renderedBossHP: number;
   targetX: number;
   targetY: number;
   scaleAnim: number;
   wobble: number;
   wobblePhase: number;
   frostObj: THREE.Object3D | null;
+  chainObj: THREE.Object3D | null;
+  bossSprite: THREE.Sprite | null;
 }
 
 export class BubbleRenderer {
@@ -195,6 +200,11 @@ export class BubbleRenderer {
   private bombMat: THREE.MeshPhysicalMaterial;
   private lightningMat: THREE.MeshPhysicalMaterial;
   private frostMat: THREE.MeshStandardMaterial;
+  private chainMat: THREE.MeshStandardMaterial;
+  private portalOuterMat: THREE.MeshBasicMaterial;
+  private portalCoreMat: THREE.MeshBasicMaterial;
+  private chameleonRingMat: THREE.MeshBasicMaterial;
+  private crownMat: THREE.MeshStandardMaterial;
   private megaPawMat: THREE.MeshStandardMaterial;
 
   private cellVisuals = new Map<number, CellVisual>();
@@ -271,6 +281,40 @@ export class BubbleRenderer {
       opacity: 0.48,
       flatShading: true,
       depthWrite: false,
+    });
+
+    this.chainMat = new THREE.MeshStandardMaterial({
+      color: '#d8e0eb',
+      roughness: 0.26,
+      metalness: 0.85,
+      envMapIntensity: 0.9,
+    });
+
+    this.portalOuterMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#c875ff').multiplyScalar(1.45),
+      transparent: true,
+      opacity: 0.95,
+      toneMapped: false,
+    });
+
+    this.portalCoreMat = new THREE.MeshBasicMaterial({
+      color: '#1b0b38',
+      transparent: true,
+      opacity: 0.96,
+    });
+
+    this.chameleonRingMat = new THREE.MeshBasicMaterial({
+      color: '#ffffff',
+      transparent: true,
+      opacity: 0.85,
+    });
+
+    this.crownMat = new THREE.MeshStandardMaterial({
+      color: '#ffd23f',
+      emissive: new THREE.Color('#ffaa00'),
+      emissiveIntensity: 0.35,
+      roughness: 0.2,
+      metalness: 0.85,
     });
 
     this.megaPawMat = new THREE.MeshStandardMaterial({
@@ -409,6 +453,21 @@ export class BubbleRenderer {
       return group;
     }
 
+    if (special === 'portal') {
+      const core = new THREE.Mesh(new THREE.SphereGeometry(BUBBLE_RADIUS * 0.72, 24, 18), this.portalCoreMat);
+      group.add(core);
+      const outerRing = new THREE.Mesh(new THREE.TorusGeometry(BUBBLE_RADIUS * 0.96, 0.085, 16, 42), this.portalOuterMat);
+      outerRing.name = 'portalRing1';
+      const innerRing = new THREE.Mesh(
+        new THREE.TorusGeometry(BUBBLE_RADIUS * 0.66, 0.052, 12, 32),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color('#66f2ff').multiplyScalar(1.5), toneMapped: false })
+      );
+      innerRing.name = 'portalRing2';
+      group.add(outerRing, innerRing);
+      group.userData.special = 'portal';
+      return group;
+    }
+
     // Standard glossy iridescent crystal bubble with cute icon facing camera (+Z)
     const mat = this.colorMaterials.get(color)!;
     const orb = new THREE.Mesh(this.sphereGeo, mat);
@@ -445,6 +504,33 @@ export class BubbleRenderer {
     this.fallingVisuals = [];
   }
 
+  private makeBossBadgeSprite(hp: number, maxHp: number): THREE.Sprite {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 56;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = 'rgba(28, 12, 42, 0.86)';
+    ctx.strokeStyle = '#ffd84d';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.roundRect(8, 8, 112, 40, 20);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffe966';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`HP ${hp}/${maxHp}`, 64, 29);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(0.95, 0.42, 1);
+    sprite.position.set(0, -0.58, 0.65);
+    sprite.renderOrder = 20;
+    return sprite;
+  }
+
   public syncGrid(grid: Map<string, CellBubble>, ceilingSteps: number): void {
     const aliveIds = new Set<number>();
 
@@ -452,64 +538,136 @@ export class BubbleRenderer {
       aliveIds.add(cell.id);
       const pos = hexToWorld(cell.row, cell.col, ceilingSteps);
       const hasFrost = cell.frostHP > 0;
+      const chainHP = cell.chainHP ?? 0;
+      const isChameleon = Boolean(cell.chameleon);
+      const bossHP = cell.bossHP ?? 0;
       let existing = this.cellVisuals.get(cell.id);
 
-      // Guard: if a recycled cell ID ever has a different color/special/frost state, rebuild its 3D mesh!
+      // Update lightweight overlays in place when possible
       if (
         existing &&
-        (existing.renderedColor !== cell.color ||
-          existing.renderedSpecial !== cell.special ||
-          existing.renderedHasFrost !== hasFrost)
+        existing.renderedColor === cell.color &&
+        existing.renderedSpecial === cell.special
       ) {
-        if (existing.renderedHasFrost && !hasFrost && existing.renderedColor === cell.color && existing.renderedSpecial === cell.special) {
-          // Frost cracked in place without destroying bubble
-          if (existing.frostObj) {
-            existing.group.remove(existing.frostObj);
-            existing.frostObj = null;
-          }
+        if (existing.renderedHasFrost && !hasFrost && existing.frostObj) {
+          existing.group.remove(existing.frostObj);
+          existing.frostObj = null;
           existing.renderedHasFrost = false;
-        } else {
-          this.gridGroup.remove(existing.group);
-          this.cellVisuals.delete(cell.id);
-          existing = undefined;
         }
-      }
-
-      if (existing) {
+        if (existing.renderedChainHP > 0 && chainHP === 0 && existing.chainObj) {
+          existing.group.remove(existing.chainObj);
+          existing.chainObj = null;
+          existing.renderedChainHP = 0;
+        }
+        if (bossHP > 0 && existing.renderedBossHP !== bossHP) {
+          if (existing.bossSprite) {
+            existing.bossSprite.material.map?.dispose();
+            existing.bossSprite.material.dispose();
+            existing.group.remove(existing.bossSprite);
+          }
+          existing.bossSprite = this.makeBossBadgeSprite(bossHP, cell.bossMaxHP ?? bossHP);
+          existing.group.add(existing.bossSprite);
+          existing.renderedBossHP = bossHP;
+          existing.wobble = 0.28;
+        }
         existing.bubble = cell;
         existing.targetX = pos.x;
         existing.targetY = pos.y;
-      } else {
-        const group = this.createBubbleMesh(cell.color, cell.special);
-        let frostObj: THREE.Object3D | null = null;
-        if (hasFrost) {
-          const cage = new THREE.Group();
-          cage.add(new THREE.Mesh(this.frostGeo, this.frostMat));
-          cage.add(new THREE.LineSegments(this.frostEdgesGeo, this.frostEdgeMat));
-          group.add(cage);
-          frostObj = cage;
-        }
-        group.position.set(pos.x, pos.y, 0);
-        group.scale.setScalar(0.15);
-        this.gridGroup.add(group);
-        this.cellVisuals.set(cell.id, {
-          group,
-          bubble: cell,
-          renderedColor: cell.color,
-          renderedSpecial: cell.special,
-          renderedHasFrost: hasFrost,
-          targetX: pos.x,
-          targetY: pos.y,
-          scaleAnim: 0,
-          wobble: 0.14,
-          wobblePhase: 0,
-          frostObj,
-        });
+        continue;
       }
+
+      if (existing) {
+        if (existing.bossSprite) {
+          existing.bossSprite.material.map?.dispose();
+          existing.bossSprite.material.dispose();
+        }
+        this.gridGroup.remove(existing.group);
+        this.cellVisuals.delete(cell.id);
+        existing = undefined;
+      }
+
+      const group = this.createBubbleMesh(cell.color, cell.special);
+      let frostObj: THREE.Object3D | null = null;
+      if (hasFrost) {
+        const cage = new THREE.Group();
+        cage.add(new THREE.Mesh(this.frostGeo, this.frostMat));
+        cage.add(new THREE.LineSegments(this.frostEdgesGeo, this.frostEdgeMat));
+        group.add(cage);
+        frostObj = cage;
+      }
+
+      let chainObj: THREE.Object3D | null = null;
+      if (chainHP > 0) {
+        const chains = new THREE.Group();
+        const r1 = new THREE.Mesh(new THREE.TorusGeometry(BUBBLE_RADIUS * 1.03, 0.055, 10, 28), this.chainMat);
+        r1.rotation.z = Math.PI / 4;
+        r1.rotation.y = Math.PI / 6;
+        const r2 = new THREE.Mesh(new THREE.TorusGeometry(BUBBLE_RADIUS * 1.03, 0.055, 10, 28), this.chainMat);
+        r2.rotation.z = -Math.PI / 4;
+        r2.rotation.y = -Math.PI / 6;
+        const lock = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.14), this.crownMat);
+        lock.position.set(0, -0.1, BUBBLE_RADIUS * 0.98);
+        chains.add(r1, r2, lock);
+        group.add(chains);
+        chainObj = chains;
+      }
+
+      if (isChameleon) {
+        const halo = new THREE.Mesh(new THREE.TorusGeometry(BUBBLE_RADIUS * 1.08, 0.036, 10, 32), this.chameleonRingMat);
+        halo.name = 'chameleonHalo';
+        group.add(halo);
+        group.userData.special = 'chameleon';
+      }
+
+      let bossSprite: THREE.Sprite | null = null;
+      if (bossHP > 0) {
+        // Golden royal crown atop Boss Mega-Bubble!
+        const crown = new THREE.Group();
+        const band = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.055, 10, 24), this.crownMat);
+        band.rotation.x = Math.PI / 2;
+        crown.add(band);
+        for (let i = 0; i < 5; i++) {
+          const a = (Math.PI * 2 * i) / 5;
+          const sp = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.24, 6), this.crownMat);
+          sp.position.set(Math.cos(a) * 0.26, 0.12, Math.sin(a) * 0.26);
+          crown.add(sp);
+        }
+        crown.position.set(0, BUBBLE_RADIUS * 0.96, 0.05);
+        group.add(crown);
+        bossSprite = this.makeBossBadgeSprite(bossHP, cell.bossMaxHP ?? bossHP);
+        group.add(bossSprite);
+        group.scale.setScalar(1.26);
+      }
+
+      group.position.set(pos.x, pos.y, bossHP > 0 ? 0.18 : 0);
+      if (bossHP === 0) group.scale.setScalar(0.15);
+      this.gridGroup.add(group);
+      this.cellVisuals.set(cell.id, {
+        group,
+        bubble: cell,
+        renderedColor: cell.color,
+        renderedSpecial: cell.special,
+        renderedHasFrost: hasFrost,
+        renderedChainHP: chainHP,
+        renderedChameleon: isChameleon,
+        renderedBossHP: bossHP,
+        targetX: pos.x,
+        targetY: pos.y,
+        scaleAnim: bossHP > 0 ? 1 : 0,
+        wobble: 0.14,
+        wobblePhase: 0,
+        frostObj,
+        chainObj,
+        bossSprite,
+      });
     }
 
     for (const [id, vis] of this.cellVisuals.entries()) {
       if (!aliveIds.has(id)) {
+        if (vis.bossSprite) {
+          vis.bossSprite.material.map?.dispose();
+          vis.bossSprite.material.dispose();
+        }
         this.gridGroup.remove(vis.group);
         this.cellVisuals.delete(id);
       }
@@ -628,15 +786,21 @@ export class BubbleRenderer {
     this.beamPreviewLine.visible = false;
     this.beamHitMarkers.forEach((h) => (h.visible = false));
 
-    // Sample evenly along polyline with animated flow offset
+    // Sample evenly along polyline with animated flow offset (skipping portal jump gaps!)
     const segLengths: number[] = [];
+    const segIsJump: boolean[] = [];
     let totalLen = 0;
     for (let i = 0; i < preview.points.length - 1; i++) {
       const a = preview.points[i];
       const b = preview.points[i + 1];
       const len = Math.hypot(b.x - a.x, b.y - a.y);
-      segLengths.push(len);
-      totalLen += len;
+      const isJump =
+        Boolean(preview.portalJump) &&
+        Math.hypot(a.x - preview.portalJump!.from.x, a.y - preview.portalJump!.from.y) < 0.25 &&
+        len > 1.2;
+      segLengths.push(isJump ? 0 : len);
+      segIsJump.push(isJump);
+      if (!isJump) totalLen += len;
     }
 
     const spacing = 0.56;
@@ -648,13 +812,14 @@ export class BubbleRenderer {
     while (dist < totalLen && dotIdx < this.aimDots.length) {
       let rem = dist;
       let segIdx = 0;
-      while (segIdx < segLengths.length - 1 && rem > segLengths[segIdx]) {
-        rem -= segLengths[segIdx];
+      while (segIdx < segLengths.length - 1 && (segIsJump[segIdx] || rem > segLengths[segIdx])) {
+        if (!segIsJump[segIdx]) rem -= segLengths[segIdx];
         segIdx++;
       }
+      if (segIsJump[segIdx] || segLengths[segIdx] <= 1e-4) break;
       const a = preview.points[segIdx];
       const b = preview.points[segIdx + 1];
-      const t = segLengths[segIdx] > 1e-4 ? rem / segLengths[segIdx] : 0;
+      const t = rem / segLengths[segIdx];
       const dot = this.aimDots[dotIdx];
       dot.visible = true;
       dot.position.set(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, 0.35);
@@ -719,19 +884,20 @@ export class BubbleRenderer {
       vis.group.position.x += (vis.targetX + jitterX - vis.group.position.x) * Math.min(1, dt * 18);
       vis.group.position.y += (vis.targetY + jitterY - vis.group.position.y) * Math.min(1, dt * 18);
 
+      const baseScale = (vis.bubble.bossHP ?? 0) > 0 ? 1.24 : 1.0;
       if (vis.scaleAnim < 1) {
         vis.scaleAnim = Math.min(1, vis.scaleAnim + dt * 5.2);
         // Overshoot spring pop-in
-        const s = 1 - Math.pow(1 - vis.scaleAnim, 3) + Math.sin(vis.scaleAnim * Math.PI) * 0.16;
+        const s = (1 - Math.pow(1 - vis.scaleAnim, 3) + Math.sin(vis.scaleAnim * Math.PI) * 0.16) * baseScale;
         vis.group.scale.setScalar(s);
       } else if (vis.wobble > 0.004) {
         // Tactile jelly squash-and-stretch ripple!
         vis.wobble = Math.max(0, vis.wobble - dt * 0.85);
         vis.wobblePhase += dt * 26;
         const w = Math.sin(vis.wobblePhase) * vis.wobble;
-        vis.group.scale.set(1 + w, 1 - w * 0.86, 1 + w * 0.35);
-      } else if (vis.bubble.special === 'bomb') {
-        const pulse = 1 + Math.sin(elapsed * 9) * 0.06;
+        vis.group.scale.set((1 + w) * baseScale, (1 - w * 0.86) * baseScale, (1 + w * 0.35) * baseScale);
+      } else if (vis.bubble.special === 'bomb' || (vis.bubble.bossHP ?? 0) > 0) {
+        const pulse = (1 + Math.sin(elapsed * 7.5) * 0.055) * baseScale;
         vis.group.scale.setScalar(pulse);
       } else {
         const idle = 1 + Math.sin(elapsed * 2.4 + vis.bubble.id * 0.7) * 0.018;
@@ -795,6 +961,21 @@ export class BubbleRenderer {
       const r2 = group.getObjectByName('boltRing2');
       if (r1) r1.rotation.z = elapsed * 4.2 + seed;
       if (r2) r2.rotation.x = -elapsed * 5.1;
+    } else if (sp === 'portal') {
+      const r1 = group.getObjectByName('portalRing1');
+      const r2 = group.getObjectByName('portalRing2');
+      if (r1) r1.rotation.z = elapsed * 3.0 + seed;
+      if (r2) {
+        r2.rotation.z = -elapsed * 4.8;
+        const s = 0.88 + Math.sin(elapsed * 6 + seed) * 0.14;
+        r2.scale.setScalar(s);
+      }
+    } else if (sp === 'chameleon') {
+      const halo = group.getObjectByName('chameleonHalo');
+      if (halo) {
+        halo.rotation.z = elapsed * 2.4 + seed;
+        this.chameleonRingMat.color.setHSL((elapsed * 0.45) % 1, 0.9, 0.72);
+      }
     }
   }
 }

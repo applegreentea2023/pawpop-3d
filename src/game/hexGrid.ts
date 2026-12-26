@@ -1,10 +1,14 @@
 import type {
   AimPreview,
+  BossDamageEvent,
   BubbleColor,
   CellBubble,
+  ChainBreakEvent,
+  ChameleonShiftEvent,
   DropEvent,
   IceCrackEvent,
   PopEvent,
+  PortalWarpEvent,
   ProjectileState,
   ResolutionResult,
   SpecialTriggerEvent,
@@ -220,6 +224,7 @@ function findCollision(
 
   const distSqLimit = COLLISION_DIST * COLLISION_DIST;
   for (const cell of grid.values()) {
+    if (cell.special === 'portal') continue;
     const pos = hexToWorld(cell.row, cell.col, ceilingSteps);
     const dx = x - pos.x;
     const dy = y - pos.y;
@@ -228,6 +233,42 @@ function findCollision(
     }
   }
   return { hit: hitCeiling || hitCells.length > 0, hitCeiling, hitCells };
+}
+
+function findPortalWarp(
+  x: number,
+  y: number,
+  grid: Map<string, CellBubble>,
+  ceilingSteps: number,
+  warpedPairs: Set<string>
+): { entry: CellBubble; exit: CellBubble; from: { x: number; y: number }; to: { x: number; y: number } } | null {
+  const portalDistSq = (BUBBLE_RADIUS * 1.15) * (BUBBLE_RADIUS * 1.15);
+  for (const cell of grid.values()) {
+    if (cell.special !== 'portal' || !cell.portalPair || warpedPairs.has(cell.portalPair)) continue;
+    const pos = hexToWorld(cell.row, cell.col, ceilingSteps);
+    const dx = x - pos.x;
+    const dy = y - pos.y;
+    if (dx * dx + dy * dy <= portalDistSq) {
+      for (const twin of grid.values()) {
+        if (twin.special === 'portal' && twin.portalPair === cell.portalPair && twin.id !== cell.id) {
+          return {
+            entry: cell,
+            exit: twin,
+            from: pos,
+            to: hexToWorld(twin.row, twin.col, ceilingSteps),
+          };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+export function hasClearableBubbles(grid: Map<string, CellBubble>): boolean {
+  for (const cell of grid.values()) {
+    if (cell.special !== 'portal') return true;
+  }
+  return false;
 }
 
 function wouldLandingPop(
@@ -257,7 +298,7 @@ function wouldLandingPop(
       const nk = cellKey(n.row, n.col);
       if (visited.has(nk)) continue;
       const nc = grid.get(nk);
-      if (!nc || nc.frostHP > 0) continue;
+      if (!nc || nc.frostHP > 0 || nc.special === 'portal') continue;
       if ((nc.special === 'none' && nc.color === color) || nc.special === 'rainbow') {
         visited.add(nk);
         count++;
@@ -294,6 +335,8 @@ export function computeAimTrajectory(
   let hitCeiling = false;
   let steps = 0;
   const maxSteps = 760;
+  const warpedPairs = new Set<string>();
+  let portalJump: AimPreview['portalJump'];
 
   while (steps < maxSteps) {
     steps++;
@@ -314,6 +357,17 @@ export function computeAimTrajectory(
       bounces++;
       points.push({ x, y });
       if (bounces > maxBounces) break;
+    }
+
+    const warp = findPortalWarp(x, y, grid, ceilingSteps, warpedPairs);
+    if (warp && warp.entry.portalPair) {
+      warpedPairs.add(warp.entry.portalPair);
+      points.push({ x: warp.from.x, y: warp.from.y });
+      x = Math.max(BALL_MIN_X + 0.1, Math.min(BALL_MAX_X - 0.1, warp.to.x + dx * BUBBLE_RADIUS * 1.32));
+      y = warp.to.y + dy * BUBBLE_RADIUS * 1.32;
+      portalJump = { from: warp.from, to: { x, y } };
+      points.push({ x, y });
+      continue;
     }
 
     const col = findCollision(x, y, grid, ceilingSteps);
@@ -348,6 +402,7 @@ export function computeAimTrajectory(
     isBeam: false,
     beamHitPositions: [],
     willPop,
+    portalJump,
   };
 }
 
@@ -461,9 +516,13 @@ export function stepProjectile(
   hitCells: CellBubble[];
   hitCeiling: boolean;
   bouncedWall: boolean;
+  warpedPortal?: PortalWarpEvent;
 } {
   proj.stepRemainder = (proj.stepRemainder ?? 0) + speed * dt;
   let bouncedWall = false;
+  let warpedPortal: PortalWarpEvent | undefined;
+  if (!proj.warpedPortals) proj.warpedPortals = [];
+  const warpedSet = new Set(proj.warpedPortals);
 
   while (proj.stepRemainder >= SIM_STEP) {
     proj.stepRemainder -= SIM_STEP;
@@ -487,6 +546,23 @@ export function stepProjectile(
       bouncedWall = true;
     }
 
+    const warp = findPortalWarp(proj.x, proj.y, grid, ceilingSteps, warpedSet);
+    if (warp && warp.entry.portalPair) {
+      warpedSet.add(warp.entry.portalPair);
+      proj.warpedPortals.push(warp.entry.portalPair);
+      proj.x = Math.max(BALL_MIN_X + 0.1, Math.min(BALL_MAX_X - 0.1, warp.to.x + dirX * BUBBLE_RADIUS * 1.32));
+      proj.y = warp.to.y + dirY * BUBBLE_RADIUS * 1.32;
+      proj.trail = [{ x: proj.x, y: proj.y }];
+      warpedPortal = {
+        pair: warp.entry.portalPair,
+        fromX: warp.from.x,
+        fromY: warp.from.y,
+        toX: warp.to.x,
+        toY: warp.to.y,
+      };
+      continue;
+    }
+
     const col = findCollision(proj.x, proj.y, grid, ceilingSteps);
     if (col.hit) {
       return {
@@ -496,6 +572,7 @@ export function stepProjectile(
         hitCells: col.hitCells,
         hitCeiling: col.hitCeiling,
         bouncedWall,
+        warpedPortal,
       };
     }
   }
@@ -512,6 +589,7 @@ export function stepProjectile(
     hitCells: [],
     hitCeiling: false,
     bouncedWall,
+    warpedPortal,
   };
 }
 
@@ -540,6 +618,8 @@ export function findFloatingCells(grid: Map<string, CellBubble>): CellBubble[] {
 
   const floating: CellBubble[] = [];
   for (const [k, cell] of grid.entries()) {
+    // Portals stay anchored as stage fixtures so clearing around them doesn't orphan their twin!
+    if (cell.special === 'portal') continue;
     if (!connected.has(k)) {
       floating.push(cell);
     }
@@ -601,6 +681,9 @@ export function resolveRemovalSet(
   const triggers: SpecialTriggerEvent[] = [...extraTriggers];
   const crackedKeys = new Set<string>();
   const cracks: IceCrackEvent[] = [];
+  const chainBreaks: ChainBreakEvent[] = [];
+  const bossDamages: BossDamageEvent[] = [];
+  const damagedBossIds = new Set<number>();
   const toRemove = new Map<string, { cell: CellBubble; cause: PopEvent['cause']; delayMs: number }>();
   const specialActivated = new Set<string>();
   const specialQueue: Array<{ cell: CellBubble; baseDelay: number }> = [];
@@ -613,11 +696,12 @@ export function resolveRemovalSet(
     delayMs: number,
     canChainSpecial = true
   ) => {
+    if (cell.special === 'portal') return;
     const k = cellKey(cell.row, cell.col);
     const existing = toRemove.get(k);
     if (!existing) {
       toRemove.set(k, { cell, cause, delayMs });
-      if (canChainSpecial && cell.special !== 'none' && !specialActivated.has(k)) {
+      if (canChainSpecial && cell.special !== 'none' && !cell.chainHP && !cell.bossHP && !specialActivated.has(k)) {
         specialQueue.push({ cell, baseDelay: delayMs });
       }
     } else if (delayMs < existing.delayMs) {
@@ -636,7 +720,7 @@ export function resolveRemovalSet(
         for (const n of getNeighbors(seed.cell.row, seed.cell.col)) {
           const nk = cellKey(n.row, n.col);
           const nc = grid.get(nk);
-          if (nc && nc.special !== 'none' && nc.frostHP === 0 && !specialActivated.has(nk)) {
+          if (nc && nc.special !== 'none' && nc.special !== 'portal' && nc.frostHP === 0 && !nc.chainHP && !specialActivated.has(nk)) {
             scheduleRemoval(nc, nc.special, seed.delayMs + 110, true);
           }
         }
@@ -709,34 +793,105 @@ export function resolveRemovalSet(
     }
   }
 
-  // Crack frosted neighbors of popped cells (unless they are already being removed outright!)
+  // Crack frosted neighbors & deal 1 splash damage to adjacent Boss bubbles!
   if (crackAdjacentToMatched) {
     for (const entry of toRemove.values()) {
       for (const n of getNeighbors(entry.cell.row, entry.cell.col)) {
         const nk = cellKey(n.row, n.col);
         if (toRemove.has(nk) || crackedKeys.has(nk)) continue;
         const nc = grid.get(nk);
-        if (nc && nc.frostHP > 0) {
+        if (!nc) continue;
+        if (nc.frostHP > 0) {
           nc.frostHP = Math.max(0, nc.frostHP - 1);
           crackedKeys.add(nk);
           const np = hexToWorld(nc.row, nc.col, ceilingSteps);
           cracks.push({ row: nc.row, col: nc.col, x: np.x, y: np.y });
+        } else if (nc.bossHP && nc.bossHP > 0 && !damagedBossIds.has(nc.id)) {
+          damagedBossIds.add(nc.id);
+          nc.bossHP = Math.max(0, nc.bossHP - 1);
+          const np = hexToWorld(nc.row, nc.col, ceilingSteps);
+          const defeated = nc.bossHP <= 0;
+          bossDamages.push({
+            id: nc.id,
+            row: nc.row,
+            col: nc.col,
+            x: np.x,
+            y: np.y,
+            remainingHP: nc.bossHP,
+            maxHP: nc.bossMaxHP ?? 3,
+            defeated,
+          });
+          if (defeated) {
+            pops.push({
+              id: nc.id,
+              row: nc.row,
+              col: nc.col,
+              x: np.x,
+              y: np.y,
+              color: nc.color,
+              special: nc.special,
+              delayMs: entry.delayMs + 60,
+              cause: 'boss',
+            });
+            grid.delete(nk);
+          }
         }
       }
     }
   }
 
-  // Commit removals
+  // Commit removals (respecting 2-hit Chained bubbles & multi-HP Boss bubbles!)
   for (const [k, entry] of toRemove.entries()) {
-    const pos = hexToWorld(entry.cell.row, entry.cell.col, ceilingSteps);
+    const cell = entry.cell;
+    if (cell.special === 'portal') continue;
+    const pos = hexToWorld(cell.row, cell.col, ceilingSteps);
+
+    if (cell.chainHP && cell.chainHP > 0) {
+      cell.chainHP = Math.max(0, cell.chainHP - 1);
+      chainBreaks.push({ row: cell.row, col: cell.col, x: pos.x, y: pos.y });
+      continue;
+    }
+
+    if (cell.bossHP && cell.bossHP > 0) {
+      if (damagedBossIds.has(cell.id)) continue;
+      damagedBossIds.add(cell.id);
+      const dmg = entry.cause === 'bomb' || entry.cause === 'ultimate' || entry.cause === 'lightning' ? 2 : 1;
+      cell.bossHP = Math.max(0, cell.bossHP - dmg);
+      const defeated = cell.bossHP <= 0;
+      bossDamages.push({
+        id: cell.id,
+        row: cell.row,
+        col: cell.col,
+        x: pos.x,
+        y: pos.y,
+        remainingHP: cell.bossHP,
+        maxHP: cell.bossMaxHP ?? 3,
+        defeated,
+      });
+      if (!defeated) continue;
+      pops.push({
+        id: cell.id,
+        row: cell.row,
+        col: cell.col,
+        x: pos.x,
+        y: pos.y,
+        color: cell.color,
+        special: cell.special,
+        delayMs: entry.delayMs,
+        cause: 'boss',
+      });
+      grid.delete(k);
+      continue;
+    }
+
     pops.push({
-      id: entry.cell.id,
-      row: entry.cell.row,
-      col: entry.cell.col,
+      id: cell.id,
+      row: cell.row,
+      col: cell.col,
       x: pos.x,
       y: pos.y,
-      color: entry.cell.color,
-      special: entry.cell.special,
+      color: cell.color,
+      special: cell.special,
       delayMs: entry.delayMs,
       cause: entry.cause,
     });
@@ -764,7 +919,7 @@ export function resolveRemovalSet(
     });
   }
 
-  return { pops, drops, cracks, triggers, chainCount };
+  return { pops, drops, cracks, chainBreaks, bossDamages, triggers, chainCount };
 }
 
 export function resolveImpact(
@@ -776,7 +931,7 @@ export function resolveImpact(
   grid.set(k, snapped);
 
   // Special projectile directly activates!
-  if (snapped.special !== 'none') {
+  if (snapped.special !== 'none' && snapped.special !== 'portal') {
     return resolveRemovalSet(
       grid,
       [{ cell: snapped, cause: snapped.special, delayMs: 0 }],
@@ -828,11 +983,11 @@ export function resolveImpact(
     }
   }
   if (directCracks.length > 0) {
-    return { pops: [], drops: [], cracks: directCracks, triggers: [], chainCount: 0 };
+    return { pops: [], drops: [], cracks: directCracks, chainBreaks: [], bossDamages: [], triggers: [], chainCount: 0 };
   }
 
   // No pop — bubble simply rests in place
-  return { pops: [], drops: [], cracks: [], triggers: [], chainCount: 0 };
+  return { pops: [], drops: [], cracks: [], chainBreaks: [], bossDamages: [], triggers: [], chainCount: 0 };
 }
 
 /**
@@ -1014,10 +1169,106 @@ export function getLowestBubbleY(grid: Map<string, CellBubble>, ceilingSteps: nu
 export function getRemainingColors(grid: Map<string, CellBubble>): BubbleColor[] {
   const colors = new Set<BubbleColor>();
   for (const cell of grid.values()) {
-    // Only count normal colored bubbles so dummy special colors (bomb='coral', rainbow='purple') never pollute ammo!
+    // Only count normal colored bubbles (including chained/chameleon/boss) so dummy special colors never pollute ammo!
     if (cell.special === 'none') {
       colors.add(cell.color);
     }
   }
   return Array.from(colors);
+}
+
+/**
+ * Advances every remaining chameleon bubble to the next color in `palette`.
+ */
+export function cycleChameleonBubbles(
+  grid: Map<string, CellBubble>,
+  palette: BubbleColor[],
+  ceilingSteps: number
+): ChameleonShiftEvent[] {
+  if (palette.length < 2) return [];
+  const shifts: ChameleonShiftEvent[] = [];
+  for (const cell of grid.values()) {
+    if (!cell.chameleon || cell.special !== 'none') continue;
+    const idx = palette.indexOf(cell.color);
+    const nextColor = palette[(idx + 1) % palette.length];
+    cell.color = nextColor;
+    const pos = hexToWorld(cell.row, cell.col, ceilingSteps);
+    shifts.push({
+      id: cell.id,
+      row: cell.row,
+      col: cell.col,
+      x: pos.x,
+      y: pos.y,
+      newColor: nextColor,
+    });
+  }
+  return shifts;
+}
+
+/**
+ * Endless Survival mode: shifts every seated bubble down by +2 rows
+ * (preserving exact even/odd hex column parity!) and populates fresh rows 0 & 1.
+ */
+export function insertEndlessWave(
+  grid: Map<string, CellBubble>,
+  colors: BubbleColor[],
+  waveNumber: number,
+  allocateId: () => number,
+  rng: () => number = Math.random
+): void {
+  const shifted = new Map<string, CellBubble>();
+  for (const cell of grid.values()) {
+    const newRow = cell.row + 2;
+    if (newRow >= MAX_ROWS) continue;
+    const next: CellBubble = { ...cell, row: newRow };
+    shifted.set(cellKey(next.row, next.col), next);
+  }
+  grid.clear();
+  for (const [k, v] of shifted.entries()) {
+    grid.set(k, v);
+  }
+
+  for (let row = 0; row < 2; row++) {
+    const cols = getColsForRow(row);
+    let lastColor = colors[Math.floor(rng() * colors.length)];
+    for (let col = 0; col < cols; col++) {
+      // Cluster bias for fair, satisfying matching
+      const color = rng() < 0.48 ? lastColor : colors[Math.floor(rng() * colors.length)];
+      lastColor = color;
+      let special: SpecialType = 'none';
+      let frostHP = 0;
+      let chainHP: number | undefined;
+      let chameleon: boolean | undefined;
+      let bossHP: number | undefined;
+      let bossMaxHP: number | undefined;
+
+      const roll = rng();
+      if (waveNumber >= 5 && waveNumber % 5 === 0 && row === 1 && col === Math.floor(cols / 2)) {
+        bossHP = 3 + Math.min(2, Math.floor(waveNumber / 10));
+        bossMaxHP = bossHP;
+      } else if (roll < 0.045) {
+        const sps: SpecialType[] = ['bomb', 'lightning', 'rainbow'];
+        special = sps[Math.floor(rng() * sps.length)];
+      } else if (waveNumber >= 4 && roll < 0.11) {
+        chameleon = true;
+      } else if (waveNumber >= 3 && roll < 0.18) {
+        chainHP = 1;
+      } else if (waveNumber >= 2 && roll < 0.25) {
+        frostHP = 1;
+      }
+
+      const cell: CellBubble = {
+        id: allocateId(),
+        row,
+        col,
+        color: special === 'bomb' ? 'coral' : special === 'lightning' ? 'blue' : special === 'rainbow' ? 'purple' : color,
+        special,
+        frostHP,
+        ...(chainHP ? { chainHP } : {}),
+        ...(chameleon ? { chameleon } : {}),
+        ...(bossHP ? { bossHP, bossMaxHP } : {}),
+      };
+      grid.set(cellKey(row, col), cell);
+    }
+  }
 }

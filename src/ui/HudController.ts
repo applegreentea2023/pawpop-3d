@@ -1,23 +1,68 @@
 import { LEVELS } from '../game/levels';
-import type { AnimalId, FloatingTextEvent, HudSnapshot } from '../game/types';
+import { ACCESSORIES, STORY_EPILOGUE, STORY_PROLOGUE } from '../game/modes';
+import type { AccessoryId, AnimalId, FloatingTextEvent, HudSnapshot } from '../game/types';
 import { getAnimalCutout } from '../scene/ChromaCutout';
 
 export interface HudHandlers {
   onStartAdventure: () => void;
+  onStartEndless: () => void;
+  onStartDaily: () => void;
   onSelectLevel: (levelId: number) => void;
   onToggleUnlockAll: (enabled: boolean) => void;
+  onBuyOrEquipAccessory: (animalId: AnimalId, accId: AccessoryId) => void;
+  onToggleHaptics: () => void;
   onRestart: () => void;
   onToggleMute: () => void;
   onToggleBgm: () => void;
   onSwap: () => void;
   onTriggerSkill: () => void;
   onPauseChanged: (paused: boolean) => void;
+  onDismissIntro: () => void;
 }
 
 const RING_CIRCUMFERENCE = 2 * Math.PI * 44; // ~276.46
 
+let supportsDisplayTransition: boolean | undefined;
+function canTransitionDisplay(): boolean {
+  if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
+  if (!window.CSS?.supports?.('transition-behavior', 'allow-discrete') || !document.body) {
+    return false;
+  }
+  const probe = document.createElement('div');
+  probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;';
+  document.body.appendChild(probe);
+  getComputedStyle(probe).display;
+  probe.style.display = 'none';
+  supportsDisplayTransition = getComputedStyle(probe).display === 'block';
+  probe.remove();
+  return supportsDisplayTransition;
+}
+
+function supportsTopLayerExit(): boolean {
+  return Boolean(window.CSS?.supports?.('overlay', 'auto')) && canTransitionDisplay();
+}
+
+async function closeTopLayer(dialog: HTMLDialogElement): Promise<void> {
+  if (!dialog.open) return;
+  if (!supportsTopLayerExit()) {
+    dialog.setAttribute('data-closing', '');
+    const anims = dialog.getAnimations({ subtree: true });
+    if (anims.length > 0) {
+      await Promise.race([
+        Promise.allSettled(anims.map((a) => a.finished)),
+        new Promise((r) => setTimeout(r, 400)),
+      ]);
+    }
+    if (!dialog.hasAttribute('data-closing')) return;
+    dialog.removeAttribute('data-closing');
+  }
+  dialog.close();
+}
+
 export class HudController {
   private titleOverlay = document.getElementById('title-overlay')!;
+  private titleCoins = document.getElementById('title-coins')!;
+  private titleEndlessBest = document.getElementById('title-endless-best')!;
   private hud = document.getElementById('hud')!;
   private skillDock = document.getElementById('skill-dock')!;
   private controlHint = document.getElementById('control-hint')!;
@@ -27,11 +72,26 @@ export class HudController {
   private hudStageTitle = document.getElementById('hud-stage-title')!;
   private hudAnimalLabel = document.getElementById('hud-animal-label')!;
   private hudScore = document.getElementById('hud-score')!;
+  private hudCoins = document.getElementById('hud-coins')!;
   private hudDropPill = document.getElementById('hud-drop-pill')!;
+  private hudDropLabel = document.getElementById('hud-drop-label')!;
   private hudDropPips = document.getElementById('hud-drop-pips')!;
+  private feverBar = document.getElementById('fever-bar')!;
+  private feverLabel = document.getElementById('fever-label')!;
+  private feverFill = document.getElementById('fever-fill')!;
   private ceilingWarnBanner = document.getElementById('ceiling-warn-banner')!;
   private btnMute = document.getElementById('btn-mute')!;
   private btnBgm = document.getElementById('btn-bgm')!;
+  private btnHaptics = document.getElementById('btn-haptics')!;
+
+  private introCutscene = document.getElementById('intro-cutscene')!;
+  private cutsceneChapter = document.getElementById('cutscene-chapter')!;
+  private cutsceneAvatar = document.getElementById('cutscene-avatar')!;
+  private cutsceneName = document.getElementById('cutscene-name')!;
+  private cutsceneStory = document.getElementById('cutscene-story')!;
+  private cutsceneTimer: number | null = null;
+
+  private tutorialOverlay = document.getElementById('tutorial-overlay')!;
 
   private btnSkill = document.getElementById('btn-skill') as HTMLButtonElement;
   private skillRing = document.getElementById('skill-ring-progress') as unknown as SVGCircleElement;
@@ -44,13 +104,23 @@ export class HudController {
   private levelsGrid = document.getElementById('levels-grid')!;
   private chkUnlockAll = document.getElementById('chk-unlock-all') as HTMLInputElement;
 
+  private wardrobeDialog = document.getElementById('wardrobe-dialog') as HTMLDialogElement;
+  private wardrobeCoins = document.getElementById('wardrobe-coins')!;
+  private wardrobeGrid = document.getElementById('wardrobe-grid')!;
+
+  private storyDialog = document.getElementById('story-dialog') as HTMLDialogElement;
+  private storyPrologue = document.getElementById('story-prologue')!;
+  private storyChapters = document.getElementById('story-chapters')!;
+
   private resultDialog = document.getElementById('result-dialog') as HTMLDialogElement;
   private resultEmoji = document.getElementById('result-animal-badge')!;
   private resultTitle = document.getElementById('result-title')!;
   private resultStars = document.getElementById('result-stars')!;
   private resultQuote = document.getElementById('result-quote')!;
+  private resultStoryOutro = document.getElementById('result-story-outro')!;
   private resultScore = document.getElementById('result-score')!;
   private resultCombo = document.getElementById('result-combo')!;
+  private resultCoins = document.getElementById('result-coins')!;
   private resultBonus = document.getElementById('result-bonus')!;
   private statBonusBox = document.getElementById('stat-bonus-box')!;
   private btnResultNext = document.getElementById('btn-result-next') as HTMLButtonElement;
@@ -63,7 +133,9 @@ export class HudController {
   constructor(handlers: HudHandlers) {
     this.handlers = handlers;
     this.bindEvents();
-    this.setupDialogLightDismissFallback(this.levelsDialog);
+    this.setupDialogEnhancements(this.levelsDialog);
+    this.setupDialogEnhancements(this.wardrobeDialog);
+    this.setupDialogEnhancements(this.storyDialog);
     this.hydrateTitleAvatars();
   }
 
@@ -97,14 +169,50 @@ export class HudController {
     document.getElementById('btn-start')!.addEventListener('click', () => {
       this.handlers.onStartAdventure();
     });
+    document.getElementById('btn-endless')!.addEventListener('click', () => {
+      this.handlers.onStartEndless();
+    });
+    document.getElementById('btn-daily')!.addEventListener('click', () => {
+      this.handlers.onStartDaily();
+    });
     document.getElementById('btn-open-levels-title')!.addEventListener('click', () => {
       this.openLevelsDialog();
+    });
+    document.getElementById('btn-open-wardrobe-title')!.addEventListener('click', () => {
+      this.openWardrobeDialog();
+    });
+    document.getElementById('btn-open-story-title')!.addEventListener('click', () => {
+      this.openStoryDialog();
     });
     document.getElementById('btn-levels')!.addEventListener('click', () => {
       this.openLevelsDialog();
     });
+    document.getElementById('btn-wardrobe')!.addEventListener('click', () => {
+      this.openWardrobeDialog();
+    });
+    document.getElementById('btn-haptics')!.addEventListener('click', () => {
+      this.handlers.onToggleHaptics();
+    });
     document.getElementById('btn-close-levels')!.addEventListener('click', () => {
-      this.levelsDialog.close();
+      void closeTopLayer(this.levelsDialog);
+    });
+    document.getElementById('btn-close-wardrobe')!.addEventListener('click', () => {
+      void closeTopLayer(this.wardrobeDialog);
+    });
+    document.getElementById('btn-close-story')!.addEventListener('click', () => {
+      void closeTopLayer(this.storyDialog);
+    });
+    document.getElementById('btn-mode-endless-dlg')!.addEventListener('click', () => {
+      void closeTopLayer(this.levelsDialog);
+      this.handlers.onStartEndless();
+    });
+    document.getElementById('btn-mode-daily-dlg')!.addEventListener('click', () => {
+      void closeTopLayer(this.levelsDialog);
+      this.handlers.onStartDaily();
+    });
+    document.getElementById('btn-mode-story-dlg')!.addEventListener('click', () => {
+      void closeTopLayer(this.levelsDialog);
+      this.openStoryDialog();
     });
     document.getElementById('btn-restart')!.addEventListener('click', () => {
       this.handlers.onRestart();
@@ -125,30 +233,45 @@ export class HudController {
       this.handlers.onToggleUnlockAll(this.chkUnlockAll.checked);
     });
 
-    this.levelsDialog.addEventListener('close', () => {
-      this.levelsDialog.returnValue = '';
-      if (this.latestSnapshot?.phase === 'paused') {
-        this.handlers.onPauseChanged(false);
-      }
+    this.introCutscene.addEventListener('click', () => {
+      this.hideIntroCutscene();
     });
 
+    const onDialogClose = (dlg: HTMLDialogElement) => {
+      dlg.returnValue = '';
+      if (!this.isModalOpen() && this.latestSnapshot?.phase === 'paused') {
+        this.handlers.onPauseChanged(false);
+      }
+    };
+    this.levelsDialog.addEventListener('close', () => onDialogClose(this.levelsDialog));
+    this.wardrobeDialog.addEventListener('close', () => onDialogClose(this.wardrobeDialog));
+    this.storyDialog.addEventListener('close', () => onDialogClose(this.storyDialog));
+
     this.btnResultNext.addEventListener('click', () => {
-      this.resultDialog.close();
+      void closeTopLayer(this.resultDialog);
       if (this.latestSnapshot) {
         this.handlers.onSelectLevel(this.latestSnapshot.levelId + 1);
       }
     });
     document.getElementById('btn-result-retry')!.addEventListener('click', () => {
-      this.resultDialog.close();
+      void closeTopLayer(this.resultDialog);
       this.handlers.onRestart();
     });
+    document.getElementById('btn-result-wardrobe')!.addEventListener('click', () => {
+      void closeTopLayer(this.resultDialog);
+      this.openWardrobeDialog();
+    });
     document.getElementById('btn-result-levels')!.addEventListener('click', () => {
-      this.resultDialog.close();
+      void closeTopLayer(this.resultDialog);
       this.openLevelsDialog();
     });
   }
 
-  private setupDialogLightDismissFallback(dialog: HTMLDialogElement): void {
+  private setupDialogEnhancements(dialog: HTMLDialogElement): void {
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      void closeTopLayer(dialog);
+    });
     if (!('closedBy' in HTMLDialogElement.prototype)) {
       let pressedOutside = false;
       const isOutside = (e: PointerEvent) => {
@@ -159,13 +282,49 @@ export class HudController {
         pressedOutside = isOutside(e);
       });
       dialog.addEventListener('pointerup', (e) => {
-        if (pressedOutside && isOutside(e)) dialog.close();
+        if (pressedOutside && isOutside(e)) void closeTopLayer(dialog);
       });
     }
   }
 
   public isModalOpen(): boolean {
-    return this.levelsDialog.open || this.resultDialog.open;
+    return (
+      this.levelsDialog.open ||
+      this.wardrobeDialog.open ||
+      this.storyDialog.open ||
+      this.resultDialog.open ||
+      !this.introCutscene.classList.contains('hidden')
+    );
+  }
+
+  public showIntroCutscene(snap: HudSnapshot): void {
+    if (this.cutsceneTimer !== null) {
+      window.clearTimeout(this.cutsceneTimer);
+      this.cutsceneTimer = null;
+    }
+    this.cutsceneChapter.textContent = snap.storyChapter;
+    this.cutsceneName.textContent = `${snap.animalSpecies}「${snap.animalName}」`;
+    this.cutsceneStory.textContent = snap.storyIntro;
+    this.applyAvatarToEl(this.cutsceneAvatar, snap.animalId, snap.animalEmoji);
+    this.introCutscene.classList.remove('hidden');
+    this.cutsceneTimer = window.setTimeout(() => {
+      this.hideIntroCutscene();
+    }, 2400);
+  }
+
+  public hideIntroCutscene(): void {
+    if (this.cutsceneTimer !== null) {
+      window.clearTimeout(this.cutsceneTimer);
+      this.cutsceneTimer = null;
+    }
+    if (!this.introCutscene.classList.contains('hidden')) {
+      this.introCutscene.classList.add('hidden');
+      this.handlers.onDismissIntro();
+    }
+  }
+
+  public setTutorialVisible(visible: boolean): void {
+    this.tutorialOverlay.classList.toggle('hidden', !visible);
   }
 
   public openLevelsDialog(): void {
@@ -179,11 +338,90 @@ export class HudController {
     }
   }
 
+  public openWardrobeDialog(): void {
+    if (!this.latestSnapshot) return;
+    if (this.latestSnapshot.phase === 'playing') {
+      this.handlers.onPauseChanged(true);
+    }
+    this.renderWardrobeGrid(this.latestSnapshot);
+    if (!this.wardrobeDialog.open) {
+      this.wardrobeDialog.showModal();
+    }
+  }
+
+  public openStoryDialog(): void {
+    if (!this.latestSnapshot) return;
+    if (this.latestSnapshot.phase === 'playing') {
+      this.handlers.onPauseChanged(true);
+    }
+    this.storyPrologue.textContent = STORY_PROLOGUE;
+    this.storyChapters.innerHTML = '';
+    const unlockedLvl = this.latestSnapshot.progress.unlockedLevel;
+    const allCleared = LEVELS.every((l) => (this.latestSnapshot?.progress.stars[l.id] ?? 0) > 0);
+    for (const lvl of LEVELS) {
+      const unlocked = this.latestSnapshot.progress.unlockAllPreview || lvl.id <= unlockedLvl;
+      const card = document.createElement('div');
+      card.className = 'story-card' + (unlocked ? '' : ' locked');
+      card.innerHTML = `
+        <div class="story-card-head">
+          <span class="story-emoji">${lvl.animalEmoji}</span>
+          <strong>${lvl.storyChapter}</strong>
+        </div>
+        <p>${unlocked ? lvl.storyIntro : '過關解鎖呢章森林故事…'}</p>
+        ${(this.latestSnapshot.progress.stars[lvl.id] ?? 0) > 0 ? `<p class="story-outro-line">✨ ${lvl.storyOutro}</p>` : ''}
+      `;
+      const slot = card.querySelector<HTMLElement>('.story-emoji');
+      if (slot && unlocked) this.applyAvatarToEl(slot, lvl.animalId, lvl.animalEmoji);
+      this.storyChapters.appendChild(card);
+    }
+    if (allCleared) {
+      const epi = document.createElement('div');
+      epi.className = 'story-epilogue';
+      epi.textContent = `🎉 終章彩蛋：${STORY_EPILOGUE}`;
+      this.storyChapters.appendChild(epi);
+    }
+    if (!this.storyDialog.open) {
+      this.storyDialog.showModal();
+    }
+  }
+
   public toggleLevelsDialog(): void {
     if (this.levelsDialog.open) {
-      this.levelsDialog.close();
+      void closeTopLayer(this.levelsDialog);
+    } else if (this.wardrobeDialog.open) {
+      void closeTopLayer(this.wardrobeDialog);
+    } else if (this.storyDialog.open) {
+      void closeTopLayer(this.storyDialog);
     } else if (!this.resultDialog.open) {
       this.openLevelsDialog();
+    }
+  }
+
+  private renderWardrobeGrid(snap: HudSnapshot): void {
+    this.wardrobeCoins.textContent = snap.coins.toLocaleString();
+    this.wardrobeGrid.innerHTML = '';
+    const equipped = snap.progress.equippedAccessories[snap.animalId] ?? 'none';
+
+    for (const acc of ACCESSORIES) {
+      const owned = snap.progress.unlockedAccessories.includes(acc.id);
+      const isEquipped = equipped === acc.id;
+      const canAfford = snap.coins >= acc.price;
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'wardrobe-card' + (isEquipped ? ' equipped' : '');
+      card.disabled = !owned && !canAfford;
+
+      const btnLabel = isEquipped ? '✓ 穿緊' : owned ? '換上' : `🪙 ${acc.price} 解鎖`;
+      card.innerHTML = `
+        <div class="wardrobe-icon">${acc.icon}</div>
+        <div class="wardrobe-name">${acc.name}</div>
+        <div class="wardrobe-desc">${acc.desc}</div>
+        <span class="wardrobe-cta ${isEquipped ? 'active' : owned ? 'owned' : ''}">${btnLabel}</span>
+      `;
+      card.addEventListener('click', () => {
+        this.handlers.onBuyOrEquipAccessory(snap.animalId, acc.id);
+      });
+      this.wardrobeGrid.appendChild(card);
     }
   }
 
@@ -196,7 +434,7 @@ export class HudController {
       const stars = snap.progress.stars[lvl.id] ?? 0;
       const card = document.createElement('button');
       card.type = 'button';
-      card.className = 'level-card' + (lvl.id === snap.levelId ? ' current' : '');
+      card.className = 'level-card' + (snap.mode === 'story' && lvl.id === snap.levelId ? ' current' : '');
       card.style.setProperty('--card-accent', lvl.theme.accentHex);
       card.disabled = !unlocked;
 
@@ -216,7 +454,7 @@ export class HudController {
       }
       if (unlocked) {
         card.addEventListener('click', () => {
-          this.levelsDialog.close();
+          void closeTopLayer(this.levelsDialog);
           this.handlers.onSelectLevel(lvl.id);
         });
       }
@@ -235,6 +473,10 @@ export class HudController {
     this.hud.classList.toggle('hidden', isTitle);
     this.skillDock.classList.toggle('hidden', isTitle);
     this.controlHint.classList.toggle('hidden', isTitle);
+    this.feverBar.classList.toggle('hidden', isTitle);
+
+    this.titleCoins.textContent = snap.coins.toLocaleString();
+    this.titleEndlessBest.textContent = `♾️ 最高 ${snap.progress.endlessBestScore.toLocaleString()} 分 (第${snap.progress.endlessBestWave}波)`;
 
     if (this.hudAnimalEmoji.dataset.animal !== snap.animalId) {
       this.hudAnimalEmoji.dataset.animal = snap.animalId;
@@ -242,11 +484,19 @@ export class HudController {
     }
     this.hudStageTitle.textContent = `${snap.levelSubtitle} · ${snap.levelName}`;
     this.hudAnimalLabel.textContent = `${snap.animalSpecies}「${snap.animalName}」`;
+    this.hudCoins.textContent = snap.coins.toLocaleString();
+    this.hudDropLabel.textContent = snap.mode === 'endless' ? '下波' : '天花板';
     this.btnMute.textContent = snap.muted ? '🔇' : '🔊';
     this.btnMute.classList.toggle('muted', snap.muted);
     const bgmOff = snap.muted || snap.bgmMuted;
     this.btnBgm.textContent = bgmOff ? '🔕' : '🎵';
     this.btnBgm.classList.toggle('muted', bgmOff);
+    this.btnHaptics.classList.toggle('muted', !snap.hapticsEnabled);
+
+    // Fever meter & rainbow active state
+    this.feverBar.classList.toggle('active', snap.feverActive);
+    this.feverLabel.textContent = snap.feverActive ? '🔥 FEVER ×2!' : '🔥 FEVER';
+    this.feverFill.style.width = `${Math.max(0, Math.min(100, snap.feverMeter))}%`;
 
     this.animateScore(snap.score);
 
@@ -285,26 +535,36 @@ export class HudController {
     if (this.levelsDialog.open) {
       this.renderLevelsGrid(snap);
     }
+    if (this.wardrobeDialog.open) {
+      this.renderWardrobeGrid(snap);
+    }
 
-    // Show win/lose modal once on transition
     if ((snap.phase === 'won' || snap.phase === 'lost') && prevPhase !== snap.phase) {
       this.showResultDialog(snap);
     } else if (snap.phase === 'playing' && this.resultDialog.open) {
-      this.resultDialog.close();
+      void closeTopLayer(this.resultDialog);
     }
   }
 
   private showResultDialog(snap: HudSnapshot): void {
     const won = snap.phase === 'won';
     this.applyAvatarToEl(this.resultEmoji, snap.animalId, snap.animalEmoji);
-    this.resultTitle.textContent = won ? '過關大成功！' : '哎呀，差少少！';
+    this.resultTitle.textContent =
+      snap.mode === 'endless'
+        ? `堅持到第 ${snap.wave} 波！`
+        : won
+          ? '過關大成功！'
+          : '哎呀，差少少！';
     this.resultStars.textContent = won
       ? '★'.repeat(snap.winStars ?? 1) + '☆'.repeat(3 - (snap.winStars ?? 1))
       : '';
     this.resultStars.classList.toggle('hidden', !won);
     this.resultQuote.textContent = won ? (snap.winQuote ?? '') : (snap.loseQuote ?? '');
+    this.resultStoryOutro.textContent = won ? snap.storyOutro : '';
+    this.resultStoryOutro.classList.toggle('hidden', !won || !snap.storyOutro);
     this.resultScore.textContent = snap.score.toLocaleString();
     this.resultCombo.textContent = `${snap.maxCombo}x`;
+    this.resultCoins.textContent = `+${snap.earnedCoins ?? 0} 🪙`;
     this.resultBonus.textContent = `+${(snap.winBonus ?? 0).toLocaleString()}`;
     this.statBonusBox.classList.toggle('hidden', !won);
     this.btnResultNext.classList.toggle('hidden', !(won && snap.hasNextLevel));

@@ -33,11 +33,12 @@ SCRATCH_DIR = os.path.join(PROJECT_DIR, "tmp_previews")
 PREVIEW_IDLE_PATH = os.path.join(SCRATCH_DIR, "animals_preview.png")
 PREVIEW_WAVE_PATH = os.path.join(SCRATCH_DIR, "animals_wave_preview.png")
 PREVIEW_EXPR_PATH = os.path.join(SCRATCH_DIR, "animals_expr_preview.png")
+PREVIEW_NEW_ANIMALS_PATH = os.path.join(SCRATCH_DIR, "new_animals_preview.png")
 
 os.makedirs(MODELS_DIR, exist_ok=True)
 os.makedirs(SCRATCH_DIR, exist_ok=True)
 
-ANIMALS = ["cat", "dog", "bunny", "panda", "penguin", "snake"]
+ANIMALS = ["cat", "dog", "bunny", "panda", "penguin", "snake", "capybara", "fox", "owl"]
 EXPECTED_CLIPS = [
     "idle", "wave", "look", "happy", "cheer", "shoot", "swap", "warn", "panic", "cast", "sad",
     "wink", "think", "yawn", "dance", "focus", "shock",
@@ -1199,6 +1200,289 @@ def build_snake():
     return plush_parts, accs, spec
 
 
+def build_capybara():
+    mat_body = make_plush_mat("capy_fur", use_vcol=True, roughness=0.84, sheen=0.86, sheen_tint_hex="#f7dfc4")
+    mat_nose = make_glossy_mat("capy_nose", "#3d261c", roughness=0.34, coat=0.35)
+    mat_yuzu = make_glossy_mat("capy_yuzu", "#ffbb24", roughness=0.22, coat=0.72)
+    mat_leaf = make_plush_mat("capy_leaf", "#45c46a", roughness=0.46, sheen=0.4, coat=0.2)
+    mat_pad = make_plush_mat("capy_pad_m", "#d89c8a", roughness=0.60, sheen=0.38)
+
+    torso = make_smooth_pear_torso("capy_torso", (0, 0.02, 0.58), 0.48, 0.43, 0.47, mat_body, subsurf=1)
+    head = make_smooth_mochi_head("capy_head", (0, -0.02, 1.36), 0.53, 0.50, 0.43, mat_body, subsurf=1)
+
+    plush_parts = [(torso, "torso"), (head, "head")]
+    arm_pts, ear_pts = {}, {}
+    for side, sgn in [("L", -1.0), ("R", 1.0)]:
+        ap = [(sgn * 0.25, -0.01, 0.80), (sgn * 0.50, -0.06, 0.69), (sgn * 0.64, -0.10, 0.54)]
+        arm_pts[side] = ap
+        plush_parts.append((make_rounded_capsule_tube(f"capy_arm_{side}", ap, [0.150, 0.132, 0.122], mat_body, segs=22), f"arm_{side}"))
+        plush_parts.append((make_rounded_capsule_tube(f"capy_leg_{side}",
+                                                      [(sgn * 0.22, -0.01, 0.34), (sgn * 0.23, -0.05, 0.13)],
+                                                      [0.156, 0.144], mat_body, segs=20), f"leg_{side}"))
+        plush_parts.append((make_uv_sphere(f"capy_foot_{side}", (sgn * 0.23, -0.11, 0.11), (0.152, 0.20, 0.112), mat_body, segs=20, rings=14), f"leg_{side}"))
+        ep = [(sgn * 0.34, 0.06, 1.62), (sgn * 0.42, 0.06, 1.72), (sgn * 0.46, 0.06, 1.78)]
+        ear_pts[side] = ep
+        plush_parts.append((make_uv_sphere(f"capy_ear_{side}", (sgn * 0.40, 0.06, 1.70), (0.115, 0.088, 0.118), mat_body, segs=18, rings=14), f"ear_{side}"))
+
+    c_cocoa = hex_to_rgba("#9c6844")
+    c_cocoa_hi = hex_to_rgba("#c28c62")
+    c_belly = hex_to_rgba("#ebd4b8")
+    c_snout = hex_to_rgba("#7a4e32")
+    c_blush = hex_to_rgba("#ff96a8")
+
+    def capy_color(v, n):
+        col = mix_rgba(c_cocoa, c_cocoa_hi, smoothstep(0.25, 1.75, v.z))
+        if v.y < -0.10 and v.z > 0.18 and v.z < 0.94:
+            bd = math.sqrt((v.x / 0.30) ** 2 + ((v.z - 0.54) / 0.34) ** 2)
+            col = mix_rgba(col, c_belly, 1.0 - smoothstep(0.75, 1.08, bd))
+        if v.y < -0.34 and v.z > 1.15 and v.z < 1.38:
+            sd = math.sqrt((v.x / 0.28) ** 2 + ((v.z - 1.25) / 0.12) ** 2)
+            col = mix_rgba(col, c_snout, (1.0 - smoothstep(0.65, 1.05, sd)) * 0.68)
+        col = _cheek_blush_mix(col, v, (0, -0.02, 1.36), 0.33, -0.38, 1.27, 0.11, 0.074, c_blush, 0.60)
+        return mul_rgb(col, 0.90 + 0.10 * smoothstep(0.0, 0.9, v.z))
+
+    for obj, _ in plush_parts:
+        paint_vcol_surface(obj, capy_color)
+
+    accs = []
+    for side, sgn in [("L", -1.0), ("R", 1.0)]:
+        accs.extend(make_paw_pads(f"capy_fpad_{side}", (sgn * 0.23, -0.275, 0.085), "#d89c8a", f"leg_{side}"))
+    accs.append(make_uv_sphere("capy_pad_l", (-0.66, -0.215, 0.54), (0.048, 0.022, 0.042), mat_pad, segs=12, rings=8, bone_tag="arm_L_low"))
+    accs.append(make_uv_sphere("capy_pad_r", (0.66, -0.215, 0.54), (0.048, 0.022, 0.042), mat_pad, segs=12, rings=8, bone_tag="arm_R_low"))
+    accs.extend(make_doll_eye("capy", "L", (-0.21, -0.435, 1.39), 0.098, "#3e2214", "#b8825a"))
+    accs.extend(make_doll_eye("capy", "R", (0.21, -0.435, 1.39), 0.098, "#3e2214", "#b8825a"))
+    capy_brows, capy_brow_c = make_eyebrows("capy", (-0.21, -0.435, 1.39), (0.21, -0.435, 1.39), 0.098, "#381e12", 1.24)
+    accs.extend(capy_brows)
+    accs.append(make_uv_sphere("capy_nose", (0, -0.535, 1.295), (0.095, 0.056, 0.052), mat_nose, segs=18, rings=12, bone_tag="head"))
+    accs.extend(make_cheerful_mouth("capy", (0, -0.525, 1.21), 0.096))
+    # Signature golden yuzu orange + tiny leaf on top of head!
+    accs.append(make_uv_sphere("capy_yuzu", (0, -0.02, 1.88), (0.175, 0.175, 0.155), mat_yuzu, segs=22, rings=16, bone_tag="prop_top"))
+    accs.append(make_uv_sphere("capy_yuzu_leaf", (0.12, -0.04, 2.02), (0.11, 0.036, 0.052), mat_leaf, segs=14, rings=10, rot=(0.15, -0.42, 0.25), bone_tag="prop_top"))
+
+    spec = {
+        "kind": "biped",
+        "hips": (0, 0.02, 0.35),
+        "spine": (0, 0.02, 0.58),
+        "chest": (0, 0.01, 0.84),
+        "neck": (0, 0.0, 0.99),
+        "head": (0, -0.02, 1.36),
+        "head_top": (0, -0.02, 1.79),
+        "hat_socket": (0, -0.02, 1.75),
+        "glasses_socket": (0, -0.52, 1.39),
+        "arm_L": arm_pts["L"],
+        "arm_R": arm_pts["R"],
+        "leg_L": ((-0.22, -0.02, 0.30), (-0.23, -0.05, 0.02)),
+        "leg_R": ((0.22, -0.02, 0.30), (0.23, -0.05, 0.02)),
+        "ear_L": ear_pts["L"],
+        "ear_R": ear_pts["R"],
+        "prop_top": ((0, -0.02, 1.76), (0, -0.02, 2.06)),
+        "eye_L": (-0.21, -0.435, 1.39),
+        "eye_R": (0.21, -0.435, 1.39),
+        "brow_L": capy_brow_c["L"],
+        "brow_R": capy_brow_c["R"],
+        "mouth": (0, -0.525, 1.21),
+    }
+    return plush_parts, accs, spec
+
+
+def build_fox():
+    mat_body = make_plush_mat("fox_fur", use_vcol=True, roughness=0.79, sheen=0.88, sheen_tint_hex="#ffe6d1")
+    mat_ribbon = make_plush_mat("fox_ribbon", "#e63946", roughness=0.42, sheen=0.55, coat=0.28)
+    mat_gold = make_metal_mat("fox_gold", "#ffd252")
+    mat_dark = make_glossy_mat("fox_dark", "#241410", roughness=0.14, coat=0.9)
+    mat_pad = make_plush_mat("fox_pad_m", "#ff9cb4", roughness=0.56, sheen=0.4)
+
+    torso = make_smooth_pear_torso("fox_torso", (0, 0.02, 0.60), 0.40, 0.36, 0.47, mat_body, subsurf=1)
+    head = make_smooth_mochi_head("fox_head", (0, 0.0, 1.38), 0.52, 0.46, 0.44, mat_body, subsurf=1)
+
+    plush_parts = [(torso, "torso"), (head, "head")]
+    arm_pts, ear_pts = {}, {}
+    for side, sgn in [("L", -1.0), ("R", 1.0)]:
+        ap = [(sgn * 0.21, -0.01, 0.83), (sgn * 0.46, -0.06, 0.71), (sgn * 0.61, -0.10, 0.54)]
+        arm_pts[side] = ap
+        plush_parts.append((make_rounded_capsule_tube(f"fox_arm_{side}", ap, [0.142, 0.124, 0.114], mat_body, segs=22), f"arm_{side}"))
+        plush_parts.append((make_rounded_capsule_tube(f"fox_leg_{side}",
+                                                      [(sgn * 0.19, -0.01, 0.34), (sgn * 0.20, -0.05, 0.13)],
+                                                      [0.144, 0.134], mat_body, segs=20), f"leg_{side}"))
+        plush_parts.append((make_uv_sphere(f"fox_foot_{side}", (sgn * 0.20, -0.11, 0.11), (0.138, 0.19, 0.108), mat_body, segs=20, rings=14), f"leg_{side}"))
+        # Tall expressive shrine fox ears!
+        ep = [(sgn * 0.26, 0.02, 1.62), (sgn * 0.38, 0.01, 1.92), (sgn * 0.48, 0.0, 2.16)]
+        ear_pts[side] = ep
+        plush_parts.append((make_rounded_capsule_tube(f"fox_ear_{side}", ep, [(0.168, 0.105), (0.118, 0.072), (0.036, 0.028)], mat_body, segs=20), f"ear_{side}"))
+
+    # Big fluffy curved fox tail with bright cream tip!
+    t_pts = [(0.06, 0.24, 0.34), (0.34, 0.48, 0.48), (0.58, 0.52, 0.78), (0.50, 0.44, 1.12), (0.34, 0.38, 1.32)]
+    plush_parts.append((make_rounded_capsule_tube("fox_tail", t_pts, [0.145, 0.195, 0.225, 0.185, 0.105], mat_body, segs=22), "tail"))
+
+    c_orange = hex_to_rgba("#ec682a")
+    c_orange_hi = hex_to_rgba("#ff964c")
+    c_cream = hex_to_rgba("#fff6ea")
+    c_espresso = hex_to_rgba("#38201a")
+    c_blush = hex_to_rgba("#ff8ca8")
+
+    def fox_color(v, n, ptag):
+        col = mix_rgba(c_orange, c_orange_hi, smoothstep(0.3, 1.85, v.z))
+        if ptag == "torso" and v.y < -0.10 and v.z > 0.18 and v.z < 0.96:
+            bd = math.sqrt((v.x / 0.26) ** 2 + ((v.z - 0.55) / 0.35) ** 2)
+            col = mix_rgba(col, c_cream, 1.0 - smoothstep(0.75, 1.08, bd))
+        if ptag == "head" and v.y < -0.12 and v.z > 1.06 and v.z < 1.35:
+            md = math.sqrt((v.x / 0.46) ** 2 + ((v.z - 1.20) / 0.16) ** 2)
+            col = mix_rgba(col, c_cream, 1.0 - smoothstep(0.68, 1.05, md))
+        if ptag in ("leg_L", "leg_R") and v.z < 0.21:
+            col = mix_rgba(col, c_espresso, 1.0 - smoothstep(0.14, 0.21, v.z))
+        if ptag in ("arm_L", "arm_R") and abs(v.x) > 0.52 and v.z < 0.68:
+            col = mix_rgba(col, c_espresso, smoothstep(0.52, 0.59, abs(v.x)))
+        if ptag in ("ear_L", "ear_R"):
+            if v.z > 1.98:
+                col = mix_rgba(col, c_espresso, smoothstep(1.98, 2.08, v.z))
+            elif v.y < -0.02 and v.z > 1.72:
+                ed = math.sqrt(((abs(v.x) - 0.37) / 0.085) ** 2 + ((v.z - 1.88) / 0.14) ** 2)
+                col = mix_rgba(col, c_cream, (1.0 - smoothstep(0.45, 0.95, ed)) * (1.0 - smoothstep(-0.2, 0.15, n.y)))
+        if ptag == "tail" and v.z > 1.02:
+            col = mix_rgba(col, c_cream, smoothstep(1.02, 1.16, v.z))
+        if ptag == "head":
+            col = _cheek_blush_mix(col, v, (0, 0, 1.38), 0.31, -0.35, 1.25, 0.105, 0.072, c_blush, 0.62)
+        return mul_rgb(col, 0.90 + 0.10 * smoothstep(0.0, 0.9, v.z))
+
+    for obj, ptag in plush_parts:
+        paint_vcol_surface(obj, lambda v, n, _t=ptag: fox_color(v, n, _t))
+
+    accs = []
+    collar_pts = [(math.cos(a) * 0.31, math.sin(a) * 0.28 + 0.01, 0.99) for a in [2 * math.pi * i / 26 for i in range(27)]]
+    accs.append(make_rounded_capsule_tube("fox_collar", collar_pts, [0.056] * 27, mat_ribbon, segs=12, smooth_subdiv=1, cap_rings=0, closed=True, bone_tag="chest"))
+    accs.append(make_uv_sphere("fox_bell", (0, -0.315, 0.93), (0.082, 0.082, 0.082), mat_gold, segs=18, rings=14, bone_tag="chest"))
+    for side, sgn in [("L", -1.0), ("R", 1.0)]:
+        accs.extend(make_paw_pads(f"fox_fpad_{side}", (sgn * 0.20, -0.27, 0.085), "#ff9cb4", f"leg_{side}"))
+    accs.append(make_uv_sphere("fox_pad_l", (-0.63, -0.21, 0.54), (0.048, 0.022, 0.042), mat_pad, segs=12, rings=8, bone_tag="arm_L_low"))
+    accs.append(make_uv_sphere("fox_pad_r", (0.63, -0.21, 0.54), (0.048, 0.022, 0.042), mat_pad, segs=12, rings=8, bone_tag="arm_R_low"))
+    accs.extend(make_doll_eye("fox", "L", (-0.195, -0.408, 1.385), 0.110, "#b86416", "#f28138"))
+    accs.extend(make_doll_eye("fox", "R", (0.195, -0.408, 1.385), 0.110, "#b86416", "#f28138"))
+    fox_brows, fox_brow_c = make_eyebrows("fox", (-0.195, -0.408, 1.385), (0.195, -0.408, 1.385), 0.110, "#381c14", 1.24)
+    accs.extend(fox_brows)
+    accs.append(make_uv_sphere("fox_nose", (0, -0.49, 1.29), (0.056, 0.042, 0.040), mat_dark, segs=14, rings=10, bone_tag="head"))
+    accs.extend(make_cheerful_mouth("fox", (0, -0.484, 1.208), 0.094))
+
+    spec = {
+        "kind": "biped",
+        "hips": (0, 0.02, 0.36),
+        "spine": (0, 0.02, 0.60),
+        "chest": (0, 0.01, 0.86),
+        "neck": (0, 0.01, 1.00),
+        "head": (0, 0.0, 1.38),
+        "head_top": (0, 0.0, 1.82),
+        "hat_socket": (0, 0.0, 1.79),
+        "glasses_socket": (0, -0.50, 1.385),
+        "arm_L": arm_pts["L"],
+        "arm_R": arm_pts["R"],
+        "leg_L": ((-0.19, -0.02, 0.30), (-0.20, -0.05, 0.02)),
+        "leg_R": ((0.19, -0.02, 0.30), (0.20, -0.05, 0.02)),
+        "ear_L": ear_pts["L"],
+        "ear_R": ear_pts["R"],
+        "tail": t_pts,
+        "eye_L": (-0.195, -0.408, 1.385),
+        "eye_R": (0.195, -0.408, 1.385),
+        "brow_L": fox_brow_c["L"],
+        "brow_R": fox_brow_c["R"],
+        "mouth": (0, -0.484, 1.208),
+    }
+    return plush_parts, accs, spec
+
+
+def build_owl():
+    mat_body = make_plush_mat("owl_fur", use_vcol=True, roughness=0.82, sheen=0.88, sheen_tint_hex="#f3e8ff")
+    mat_beak = make_glossy_mat("owl_beak", "#ffb028", roughness=0.22, coat=0.65)
+    mat_gold = make_metal_mat("owl_gold", "#ffe066")
+    mat_beak_in = make_glossy_mat("owl_beak_in_m", "#9c2244", roughness=0.35, coat=0.25)
+
+    torso = make_smooth_pear_torso("owl_torso", (0, 0.02, 0.62), 0.49, 0.44, 0.54, mat_body, subsurf=1)
+    head = make_smooth_mochi_head("owl_head", (0, 0.0, 1.32), 0.50, 0.45, 0.43, mat_body, subsurf=2)
+
+    plush_parts = [(torso, "torso"), (head, "head")]
+    arm_pts, ear_pts = {}, {}
+    for side, sgn in [("L", -1.0), ("R", 1.0)]:
+        ap = [(sgn * 0.27, -0.01, 0.90), (sgn * 0.58, -0.04, 0.80), (sgn * 0.74, -0.05, 0.60)]
+        arm_pts[side] = ap
+        plush_parts.append((make_rounded_capsule_tube(f"owl_wing_{side}", ap, [(0.155, 0.092), (0.148, 0.082), (0.092, 0.052)], mat_body, segs=22), f"arm_{side}"))
+        ep = [(sgn * 0.27, 0.02, 1.56), (sgn * 0.40, 0.01, 1.76), (sgn * 0.47, 0.0, 1.92)]
+        ear_pts[side] = ep
+        plush_parts.append((make_rounded_capsule_tube(f"owl_tuft_{side}", ep, [(0.132, 0.09), (0.096, 0.068), (0.036, 0.028)], mat_body, segs=18), f"ear_{side}"))
+
+    c_lav = hex_to_rgba("#7d689e")
+    c_lav_hi = hex_to_rgba("#a892c9")
+    c_cream = hex_to_rgba("#fcf4ff")
+    c_speck = hex_to_rgba("#6a5687")
+    c_blush = hex_to_rgba("#ffa0c2")
+
+    def owl_color(v, n, ptag):
+        col = mix_rgba(c_lav, c_lav_hi, smoothstep(0.2, 1.75, v.z))
+        if ptag == "torso" and v.y < -0.08:
+            bd = math.sqrt((v.x / 0.35) ** 2 + ((v.z - 0.56) / 0.42) ** 2)
+            col = mix_rgba(col, c_cream, 1.0 - smoothstep(0.84, 0.98, bd))
+            if bd < 0.72 and v.z > 0.30 and v.z < 0.80:
+                sp = math.sin(v.x * 26.0) * math.cos(v.z * 28.0)
+                col = mix_rgba(col, c_speck, smoothstep(0.62, 0.88, sp) * 0.55)
+        elif ptag == "head" and v.y < -0.08:
+            fl = math.sqrt(((v.x + 0.16) / 0.23) ** 2 + ((v.z - 1.32) / 0.22) ** 2)
+            fr = math.sqrt(((v.x - 0.16) / 0.23) ** 2 + ((v.z - 1.32) / 0.22) ** 2)
+            fm = math.sqrt((v.x / 0.28) ** 2 + ((v.z - 1.18) / 0.20) ** 2)
+            w_mask = max(
+                1.0 - smoothstep(0.88, 0.98, fl),
+                1.0 - smoothstep(0.88, 0.98, fr),
+                1.0 - smoothstep(0.88, 0.98, fm),
+            )
+            col = mix_rgba(col, c_cream, w_mask)
+            col = _cheek_blush_mix(col, v, (0, 0, 1.32), 0.29, -0.33, 1.21, 0.092, 0.064, c_blush, 0.65)
+        return mul_rgb(col, 0.91 + 0.09 * smoothstep(0.0, 0.9, v.z))
+
+    for obj, ptag in plush_parts:
+        paint_vcol_surface(obj, lambda v, n, _t=ptag: owl_color(v, n, _t))
+
+    accs = []
+    for side, sgn in [("L", -1.0), ("R", 1.0)]:
+        accs.append(make_uv_sphere(f"owl_foot_{side}", (sgn * 0.19, -0.14, 0.10),
+                                   (0.145, 0.21, 0.105), mat_beak, segs=20, rings=14,
+                                   rot=(0, 0, sgn * 0.15), bone_tag=f"leg_{side}"))
+    accs.extend(make_doll_eye("owl", "L", (-0.185, -0.41, 1.33), 0.112, "#d98b16", "#fcf4ff"))
+    accs.extend(make_doll_eye("owl", "R", (0.185, -0.41, 1.33), 0.112, "#d98b16", "#fcf4ff"))
+    owl_brows, owl_brow_c = make_eyebrows("owl", (-0.185, -0.41, 1.33), (0.185, -0.41, 1.33), 0.112, "#463563", 1.12)
+    accs.extend(owl_brows)
+    accs.append(make_uv_sphere("owl_beak_up", (0, -0.478, 1.235), (0.088, 0.102, 0.058), mat_beak, segs=18, rings=12,
+                               sculpt_fn=lambda p: Vector((p.x * (1.0 - 0.45 * max(0, -p.y / 0.102)), p.y, p.z - 0.025 * max(0, -p.y / 0.102))),
+                               bone_tag="head"))
+    accs.append(make_uv_sphere("owl_beak_low", (0, -0.464, 1.19), (0.072, 0.082, 0.042), mat_beak, segs=16, rings=10,
+                               bone_tag="jaw"))
+    accs.append(make_uv_sphere("owl_beak_mouth", (0, -0.454, 1.202), (0.064, 0.060, 0.048), mat_beak_in, segs=14, rings=10,
+                               bone_tag="mouth_o"))
+    # Cute tiny golden star crest on prop_top
+    accs.append(make_star_clip("owl_crest", (0, -0.06, 1.82), (0.12, 0, 0), mat_gold, "prop_top"))
+
+    spec = {
+        "kind": "biped",
+        "hips": (0, 0.02, 0.34),
+        "spine": (0, 0.02, 0.60),
+        "chest": (0, 0.01, 0.90),
+        "neck": (0, 0.01, 1.04),
+        "head": (0, 0.0, 1.32),
+        "head_top": (0, 0.0, 1.74),
+        "hat_socket": (0, 0.0, 1.72),
+        "glasses_socket": (0, -0.49, 1.33),
+        "arm_L": arm_pts["L"],
+        "arm_R": arm_pts["R"],
+        "leg_L": ((-0.19, -0.08, 0.24), (-0.19, -0.14, 0.02)),
+        "leg_R": ((0.19, -0.08, 0.24), (0.19, -0.14, 0.02)),
+        "ear_L": ear_pts["L"],
+        "ear_R": ear_pts["R"],
+        "jaw": ((0, -0.38, 1.21), (0, -0.49, 1.17)),
+        "prop_top": ((0, -0.04, 1.72), (0, -0.06, 1.94)),
+        "eye_L": (-0.185, -0.41, 1.33),
+        "eye_R": (0.185, -0.41, 1.33),
+        "brow_L": owl_brow_c["L"],
+        "brow_R": owl_brow_c["R"],
+        "mouth": (0, -0.458, 1.19),
+    }
+    return plush_parts, accs, spec
+
+
 BUILDERS = {
     "cat": build_cat,
     "dog": build_dog,
@@ -1206,6 +1490,9 @@ BUILDERS = {
     "panda": build_panda,
     "penguin": build_penguin,
     "snake": build_snake,
+    "capybara": build_capybara,
+    "fox": build_fox,
+    "owl": build_owl,
 }
 
 
@@ -1289,6 +1576,14 @@ def build_armature(animal_id, spec):
     add_bone(eb, "smile_closed", mc, mc + Vector((0, 0, 0.08)), head)
     add_bone(eb, "mouth_open", mc, mc + Vector((0, 0, 0.08)), head)
     add_bone(eb, "mouth_o", mc, mc + Vector((0, 0, 0.08)), head)
+
+    # Universal wearable accessory sockets (parented to head -> auto-follow every animation!)
+    ht = Vector(spec.get("hat_socket", (spec["head_top"][0], spec["head_top"][1], spec["head_top"][2] - 0.04)))
+    add_bone(eb, "hat_socket", ht, ht + Vector((0, 0, 0.10)), head, use_deform=False)
+    el = Vector(spec["eye_L"])
+    er = Vector(spec["eye_R"])
+    gs = Vector(spec.get("glasses_socket", (0, min(el.y, er.y) - 0.085, (el.z + er.z) * 0.5)))
+    add_bone(eb, "glasses_socket", gs, gs + Vector((0, 0, 0.08)), head, use_deform=False)
 
     bpy.ops.object.mode_set(mode="OBJECT")
     for pb in arm_obj.pose.bones:
@@ -1463,7 +1758,7 @@ def build_animations(animal_id, arm_obj, spec):
     arm_obj.animation_data_create()
     pbs = arm_obj.pose.bones
     is_snake = spec["kind"] == "snake"
-    is_penguin = animal_id == "penguin"
+    is_penguin = animal_id in ("penguin", "owl")
     is_bunny = animal_id == "bunny"
     is_panda = animal_id == "panda"
     is_dog = animal_id == "dog"
@@ -2265,12 +2560,90 @@ def render_expression_showcase(output_path):
     print(f"EXPRESSION SHOWCASE RENDERED: {output_path}")
 
 
+def render_new_animals_showcase(output_path):
+    """Render the 3 new animals (capybara, fox, owl) across idle, wave & focus/wink."""
+    targets = [
+        ("capybara", "idle", 1),
+        ("capybara", "wave", 28),
+        ("fox", "idle", 1),
+        ("fox", "wink", 21),
+        ("owl", "idle", 1),
+        ("owl", "shock", 13),
+    ]
+    clear_scene()
+    scene = bpy.context.scene
+    scene.render.engine = "BLENDER_EEVEE"
+    scene.render.fps = 30
+    scene.render.resolution_x = 1800
+    scene.render.resolution_y = 760
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.filepath = output_path
+    scene.view_settings.view_transform = "AgX"
+
+    world = bpy.data.worlds.new("StudioNew")
+    scene.world = world
+    world.use_nodes = True
+    bg = world.node_tree.nodes["Background"]
+    bg.inputs["Color"].default_value = hex_to_rgba("#eee6f5")
+    bg.inputs["Strength"].default_value = 0.85
+
+    mat_floor = make_plush_mat("floor_new", "#dfd4e8", roughness=0.55, sheen=0.2)
+    bm = bmesh.new()
+    bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=30.0)
+    floor = create_mesh_obj("studio_floor_new", bm, mat_floor)
+    floor.location = (0, 0, 0)
+
+    spacing = 2.18
+    start_x = -spacing * (len(targets) - 1) * 0.5
+    for idx, (aid, clip_name, fnum) in enumerate(targets):
+        bpy.ops.import_scene.gltf(filepath=os.path.join(MODELS_DIR, f"animal-{aid}.glb"))
+        x_pos = start_x + idx * spacing
+        imported = list(bpy.context.selected_objects)
+        for o in imported:
+            if o.parent is None:
+                o.location = (x_pos, 0, 0)
+                o.rotation_euler = (0, 0, -0.16 if idx < 3 else 0.16)
+            if o.type == "ARMATURE" and o.animation_data:
+                for tr in o.animation_data.nla_tracks:
+                    tr.mute = (tr.name != clip_name)
+                    if tr.name == clip_name:
+                        for st in tr.strips:
+                            st.frame_start = 1 - (fnum - 1)
+                o.animation_data.action = None
+
+    scene.frame_set(1)
+
+    def add_area(name, loc, rot, energy, size, color_hex):
+        ld = bpy.data.lights.new(name, "AREA")
+        ld.energy = energy
+        ld.size = size
+        ld.color = hex_to_rgba(color_hex)[:3]
+        lo = bpy.data.objects.new(name, ld)
+        scene.collection.objects.link(lo)
+        lo.location = loc
+        lo.rotation_euler = rot
+
+    add_area("Key", (4.5, -8.5, 6.8), (math.radians(52), 0, math.radians(28)), 480, 7.0, "#fff8f0")
+    add_area("Fill", (-6.0, -6.5, 4.2), (math.radians(62), 0, math.radians(-42)), 260, 7.0, "#dce8ff")
+    add_area("Rim", (0.0, 6.5, 5.5), (math.radians(58), 0, math.radians(180)), 280, 9.0, "#ffe4f0")
+
+    cam_d = bpy.data.cameras.new("CamNew")
+    cam_d.lens = 38
+    cam = bpy.data.objects.new("CamNew", cam_d)
+    scene.collection.objects.link(cam)
+    cam.location = (0, -17.6, 2.35)
+    cam.rotation_euler = (math.radians(84.2), 0, 0)
+    scene.camera = cam
+
+    bpy.ops.render.render(write_still=True)
+    print(f"NEW ANIMALS SHOWCASE RENDERED: {output_path}")
+
+
 if __name__ == "__main__":
     missing = build_and_export_all()
-    render_contact_sheet(PREVIEW_IDLE_PATH, clip_name="idle", frame_num=1)
-    render_contact_sheet(PREVIEW_WAVE_PATH, clip_name="wave", frame_num=28)
-    render_expression_showcase(PREVIEW_EXPR_PATH)
+    render_new_animals_showcase(PREVIEW_NEW_ANIMALS_PATH)
     if missing:
         print(f"ERROR: Missing clips: {missing}")
         sys.exit(1)
-    print("DONE: All 6 GLBs (17 clips each) exported + idle, wave & expression previews rendered.")
+    print("DONE: All 9 GLBs (17 clips + hat/glasses sockets) exported + new animals preview rendered.")

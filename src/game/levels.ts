@@ -101,6 +101,9 @@ export const LEVELS: LevelConfig[] = [
     },
     quoteWin: '喵～你好勁呀！波波請你飲杯貓爪 latte！',
     quoteLose: '喵嗚⋯差少少咋！再試一次啦！',
+    storyChapter: '第一章・暖暖咖啡室的異變',
+    storyIntro: '彩虹水晶碎片散落成個森林！波波嘅咖啡室俾淘氣泡泡佔領咗，幫手清理晒佢！',
+    storyOutro: '第一塊「暖陽水晶」順利尋回！跟住波波去陽光公園搵旺仔一齊冒險啦！',
     layout: [
       'P P Y Y B B M M P P',
       ' P Y Y B B M M P P',
@@ -146,6 +149,9 @@ export const LEVELS: LevelConfig[] = [
     },
     quoteWin: '汪汪！旺仔開心到搖晒尾呀！',
     quoteLose: '嗚⋯波波跌得太低啦，下次一齊追返佢！',
+    storyChapter: '第二章・追風的金色公園',
+    storyIntro: '旺仔聞到水晶嘅味道！佢準備好用黃金骨頭雷射幫你開路啦！',
+    storyOutro: '搵到「勇氣水晶」！遠處嘅糖果屋閃閃發光，快啲去搵棉花啦！',
     layout: [
       'B B C C Y Y M M P P',
       ' B C C Y Y M M P P',
@@ -192,6 +198,9 @@ export const LEVELS: LevelConfig[] = [
     },
     quoteWin: '嘩～成間糖果屋都閃閃發光呀！',
     quoteLose: '兔耳都耷晒⋯再同棉花試多次好唔好？',
+    storyChapter: '第三章・冰封的糖果魔法屋',
+    storyIntro: '糖果屋有啲泡泡被薄冰包住咗！同色擊中兩次或者用鄰近爆破就可以震碎冰殼。',
+    storyOutro: '「星糖水晶」到手！棉花用魔法開啟前往溫泉竹林嘅道路！',
     layout: [
       'V V P P Y Y B B M M',
       ' V P! P Y Y B B! M V',
@@ -238,12 +247,15 @@ export const LEVELS: LevelConfig[] = [
     },
     quoteWin: '好舒暢呀～同圓圓去浸個溫泉慶祝啦！',
     quoteLose: '竹筍跌晒落地添⋯再挑戰多次啦！',
+    storyChapter: '第四章・翠竹鎖鏈溫泉鄉',
+    storyIntro: '小心！新出現嘅「⛓️ 鎖鏈泡」要爆破兩次先會消失，圓圓嘅竹葉震地波超幫得手！',
+    storyOutro: '「翡翠水晶」發出暖光！下一站係極光閃耀嘅冰雪王國！',
     layout: [
       'M M Y Y C C V V B B',
-      ' M Y! * C C! * V B M',
+      ' M Y! * C# C! * V B M',
       'C C B B P P Y Y M M',
       ' . M M! L V V! B B .',
-      'P P Y Y C C M M V V',
+      'P P Y Y C# C M# M V V',
       ' P! B B * Y Y C! M V',
       'Y Y C C V V B B P P',
       ' . M M! P P Y! C . .',
@@ -285,14 +297,17 @@ export const LEVELS: LevelConfig[] = [
     },
     quoteWin: '呱呱！你係極光冰雪王國最強嘅冒險家！',
     quoteLose: '冰山推落嚟喇⋯雪球同你一齊再戰！',
+    storyChapter: '第五章・千變萬化的極光冰殿',
+    storyIntro: '「🌈 變色泡」每回合都會換顏色！睇準時機連鎖爆破就可以觸發 FEVER 狂熱！',
+    storyOutro: '「極光水晶」成功歸位！前方傳來翡翠蓮花池嘅神秘歌聲⋯',
     layout: [
       'B B V V B B P P B B',
       ' B! V! B L B P! B! V B',
-      'Y Y M M * C C M M Y',
+      'Y Y M~ M * C C M~ M Y',
       ' Y! B B R V V B! Y C',
-      'C C P P L B B P P C',
+      'C C P P L B# B P P C',
       ' . M M! * C C! M V .',
-      'V V Y Y B B Y Y V V',
+      'V V Y~ Y B B Y Y~ V V',
       ' B! P P M M B! Y C B',
       '. V V! C C P! P B . .',
       ' . . Y Y B B M . .',
@@ -332,18 +347,169 @@ export const LEVELS: LevelConfig[] = [
     },
     quoteWin: '嘶嘶～青青好開心呀！你嘅技術同靈蛇一樣咁靈巧！',
     quoteLose: '嘶⋯差少少就繞過去喇！同青青再挑戰一次啦！',
+    storyChapter: '第六章・傳送門的翡翠秘境',
+    storyIntro: '神秘嘅「🌀 傳送門」會將你射出嘅波波瞬間轉移去另一端！大膽試吓穿門妙射！',
+    storyOutro: '「靈泉水晶」亮起！原來仲有三隻守護神獸喺秘境深處等緊你！',
     layout: [
       'M M Y Y M M P P M M',
       ' M! M Y R Y M! P M! M',
-      'C C M M L M M V V C',
-      ' . C M! M * M! V C .',
+      'C C O1 M L M O1 V V C',
+      ' . C M! M# * M!# V C .',
       'B B Y Y M M P P B B',
       ' B! Y! M! * M! P Y! B! M',
-      'V V C C M M Y Y V V',
+      'V V C C M M Y~ Y V V',
       ' M V! M M R M M C! M',
       '. B B! M M Y! Y P . .',
       ' . . C C M M V . .',
       '. . . M! M Y Y . . .',
+    ],
+  },
+  {
+    id: 7,
+    name: '柚香悠哉溫泉庭',
+    subtitle: '第 7 關',
+    animalId: 'capybara',
+    animalName: '悠悠',
+    animalSpecies: '水豚君',
+    animalEmoji: '🦫',
+    skillName: '柚子溫泉大浪',
+    skillIcon: '🍊',
+    skillDesc: '掀起暖笠笠柚子巨浪，橫掃最底 8 粒泡泡兼重擊 Boss！',
+    skillMode: 'instant',
+    colors: ['pink', 'blue', 'yellow', 'mint', 'purple', 'coral'],
+    ceilingInterval: 6,
+    starThresholds: [9800, 15200, 21500],
+    theme: {
+      skyTop: '#ff9e66',
+      skyMid: '#ffd285',
+      skyBottom: '#78d1c2',
+      boardBgColor: '#261c18',
+      pillarColor: '#fff2e3',
+      pillarAccent: '#ffaa38',
+      ceilingColor: '#ffcb6b',
+      cushionColor: '#f5b869',
+      propType: 'capybaraOnsen',
+      fogColor: '#ffefd9',
+      accentHex: '#ff9f24',
+      ambientLight: 0.56,
+      keyLightColor: '#fff3db',
+      rimLightColor: '#ffbe80',
+    },
+    quoteWin: '唔急唔急～悠悠請你頂粒金黃柚子一齊浸溫泉！',
+    quoteLose: '柚子飄遠咗添⋯深呼吸再陪悠悠玩過啦～',
+    storyChapter: '第七章・金色柚子慢時光',
+    storyIntro: '最淡定嘅水豚君悠悠守護住溫泉庭園，小心鎖鏈泡同變色泡聯手搗蛋！',
+    storyOutro: '「暖柚水晶」入手！悠悠舒服咁哼住歌，指引你前往楓葉神社！',
+    layout: [
+      'C C Y Y M M B B C C',
+      ' C! Y~ * Y C! M B# C Y',
+      'Y Y C C R B B P P Y',
+      ' M M# C C L Y~ Y M M',
+      'P P B B Y Y C C V V',
+      ' . C! Y Y * M! B B .',
+      'V V Y~ Y C C M M P P',
+      ' . B B C# C Y Y M .',
+      '. . Y Y M M C C . .',
+      ' . . P P B B Y . .',
+    ],
+  },
+  {
+    id: 8,
+    name: '紅葉稻荷神社',
+    subtitle: '第 8 關',
+    animalId: 'fox',
+    animalName: '紅豆',
+    animalSpecies: '小狐狸',
+    animalEmoji: '🦊',
+    skillName: '狐火雙翼烈焰',
+    skillIcon: '🦊',
+    skillDesc: '射出兩道交叉狐火光柱，穿過障礙掃爆最多 8 粒泡泡！',
+    skillMode: 'aim',
+    colors: ['pink', 'blue', 'yellow', 'mint', 'purple', 'coral'],
+    ceilingInterval: 6,
+    starThresholds: [10800, 16800, 23500],
+    theme: {
+      skyTop: '#d4423b',
+      skyMid: '#ff8a5b',
+      skyBottom: '#ffd580',
+      boardBgColor: '#2c1419',
+      pillarColor: '#fff0e6',
+      pillarAccent: '#ff5247',
+      ceilingColor: '#ff7d6b',
+      cushionColor: '#ff735c',
+      propType: 'foxShrine',
+      fogColor: '#ffe4d6',
+      accentHex: '#ff523d',
+      ambientLight: 0.54,
+      keyLightColor: '#fff2e0',
+      rimLightColor: '#ff9675',
+    },
+    quoteWin: '呀呼！紅豆嘅狐火舞超型呀！神社燈籠都亮返晒！',
+    quoteLose: '楓葉吹到眼都花⋯同紅豆再挑戰一次大魔王啦！',
+    storyChapter: '第八章・紅楓神社的 Boss 試煉',
+    storyIntro: '第一隻戴住皇冠嘅「👑 Boss 大泡泡」擋住鳥居！喺佢隔離爆波或者用必殺技就可以擊退佢！',
+    storyOutro: '紅豆成功守護「赤楓水晶」！只剩最後一站——星月樹屋圖書館！',
+    layout: [
+      'C C P P KC4 C C P P C',
+      ' C! P C * P L C P! C',
+      'Y Y O1 P P C C O1 Y Y',
+      ' . C# C Y~ Y M# M P .',
+      'M M C C Y Y B B C C',
+      ' P! P M * M Y! B C V',
+      'B B Y Y C C P P B B',
+      ' . C# C P P Y~ Y M .',
+      '. . B B C C P P . .',
+      ' . . Y Y M M C . .',
+    ],
+  },
+  {
+    id: 9,
+    name: '星月樹屋圖書館',
+    subtitle: '第 9 關・最終章',
+    animalId: 'owl',
+    animalName: '星仔',
+    animalSpecies: '貓頭鷹',
+    animalEmoji: '🦉',
+    skillName: '星月智慧風暴',
+    skillIcon: '🦉',
+    skillDesc: '智慧鎖定場上 Boss、鎖鏈、變色同最危險嘅 7 粒泡泡！',
+    skillMode: 'instant',
+    colors: ['pink', 'blue', 'yellow', 'mint', 'purple', 'coral'],
+    ceilingInterval: 6,
+    starThresholds: [12000, 18800, 26500],
+    theme: {
+      skyTop: '#232059',
+      skyMid: '#5a439c',
+      skyBottom: '#d998ff',
+      boardBgColor: '#151233',
+      pillarColor: '#f2ecff',
+      pillarAccent: '#b08aff',
+      ceilingColor: '#8d73d9',
+      cushionColor: '#a68ce6',
+      propType: 'owlLibrary',
+      fogColor: '#e6deff',
+      accentHex: '#9d75ff',
+      ambientLight: 0.56,
+      keyLightColor: '#f7f0ff',
+      rimLightColor: '#ffda78',
+    },
+    quoteWin: '咕咕～彩虹泡泡森林完全復原喇！你係真正嘅泡泡英雄！',
+    quoteLose: '差一步就集齊 9 塊水晶！星仔相信你一定做到！',
+    storyChapter: '最終章・彩虹森林的星月誓約',
+    storyIntro: '全部機關齊集！傳送門、鎖鏈、變色泡同終極「👑 星月 Boss 大泡泡」等你征服！',
+    storyOutro: '九塊彩虹水晶重聚！所有小動物一齊開派對慶祝——你仲可以隨時挑戰「無盡生存」同「每日挑戰」！',
+    layout: [
+      'V V Y Y KV5 V V Y Y V',
+      ' V! Y# V R * R V Y!# V',
+      'B B O1 V V Y Y O1 B B',
+      ' . P~ P V# V L M~ M .',
+      'C C Y Y B B P P C C',
+      ' V! B# * Y Y C! * V P',
+      'M M V V P~ P B B M M',
+      ' . Y# Y B B C# C V .',
+      '. . P P V V Y Y . .',
+      ' . . B B M M P . .',
+      '. . . Y Y V V . . .',
     ],
   },
 ];
@@ -372,11 +538,19 @@ export function parseLevelGrid(level: LevelConfig): {
       if (!token || token === '.') continue;
 
       const hasFrost = token.endsWith('!');
-      const core = hasFrost ? token.slice(0, -1) : token;
+      let core = hasFrost ? token.slice(0, -1) : token;
+      const hasChain = core.includes('#');
+      if (hasChain) core = core.replace('#', '');
+      const hasChameleon = core.includes('~');
+      if (hasChameleon) core = core.replace('~', '');
+
       const fallbackColor = level.colors[(row + col) % level.colors.length];
 
       let color: BubbleColor = fallbackColor;
       let special: SpecialType = 'none';
+      let portalPair: string | undefined;
+      let bossHP: number | undefined;
+      let bossMaxHP: number | undefined;
 
       if (core === '*') {
         special = 'bomb';
@@ -387,6 +561,15 @@ export function parseLevelGrid(level: LevelConfig): {
       } else if (core === 'L') {
         special = 'lightning';
         color = 'blue';
+      } else if (/^O\d+$/.test(core)) {
+        special = 'portal';
+        portalPair = core;
+        color = 'purple';
+      } else if (/^K([PBYMVC]?)(\d+)$/.test(core)) {
+        const m = /^K([PBYMVC]?)(\d+)$/.exec(core)!;
+        color = (m[1] && CHAR_TO_COLOR[m[1]]) ? CHAR_TO_COLOR[m[1]] : fallbackColor;
+        bossHP = Math.max(2, Number(m[2]));
+        bossMaxHP = bossHP;
       } else if (CHAR_TO_COLOR[core]) {
         color = CHAR_TO_COLOR[core];
       }
@@ -398,6 +581,10 @@ export function parseLevelGrid(level: LevelConfig): {
         color,
         special,
         frostHP: hasFrost ? 1 : 0,
+        ...(hasChain ? { chainHP: 1 } : {}),
+        ...(hasChameleon ? { chameleon: true } : {}),
+        ...(portalPair ? { portalPair } : {}),
+        ...(bossHP ? { bossHP, bossMaxHP } : {}),
       };
       grid.set(cellKey(row, col), cell);
     }

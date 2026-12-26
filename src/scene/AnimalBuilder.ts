@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
-import type { AnimalId, AnimalMood } from '../game/types';
+import type { AccessoryId, AnimalId, AnimalMood } from '../game/types';
 
 export interface AnimalRig {
   root: THREE.Group;
@@ -20,6 +20,8 @@ export interface AnimalRig {
   triggerSkillReadyReaction: () => void;
   triggerPetReaction: () => void;
   setTitleMode: (isTitle: boolean) => void;
+  setAccessory: (accId: AccessoryId) => void;
+  setFeverMode: (active: boolean) => void;
   dispose: () => void;
 }
 
@@ -99,6 +101,17 @@ export function applyLidBlinkOverlay(lidBone: THREE.Object3D, blinkAmt: number):
 
 const gltfLoader = new GLTFLoader();
 const gltfCache = new Map<AnimalId, Promise<GLTF>>();
+const accCache = new Map<string, Promise<GLTF>>();
+
+function loadAccessoryGltf(accId: Exclude<AccessoryId, 'none'>): Promise<GLTF> {
+  const existing = accCache.get(accId);
+  if (existing) return existing;
+  const promise = new Promise<GLTF>((resolve, reject) => {
+    gltfLoader.load(`./assets/models/acc-${accId}.glb`, resolve, undefined, reject);
+  });
+  accCache.set(accId, promise);
+  return promise;
+}
 
 function loadAnimalGltf(animalId: AnimalId): Promise<GLTF> {
   const existing = gltfCache.get(animalId);
@@ -299,6 +312,60 @@ export function buildAnimal(animalId: AnimalId): AnimalRig {
   let tailBone: THREE.Object3D | null = null;
   let earL: THREE.Object3D | null = null;
   let earR: THREE.Object3D | null = null;
+  let propTopBone: THREE.Object3D | null = null;
+  let hatSocketBone: THREE.Object3D | null = null;
+  let glassesSocketBone: THREE.Object3D | null = null;
+  let desiredAccessory: AccessoryId = 'none';
+  let mountedAccessoryObj: THREE.Object3D | null = null;
+  let mountedAccessoryParent: THREE.Object3D | null = null;
+  let accLoadToken = 0;
+  let feverActive = false;
+
+  const applyMountedAccessory = (accId: AccessoryId) => {
+    desiredAccessory = accId;
+    accLoadToken++;
+    const myToken = accLoadToken;
+
+    if (mountedAccessoryObj && mountedAccessoryParent) {
+      mountedAccessoryParent.remove(mountedAccessoryObj);
+      mountedAccessoryObj = null;
+      mountedAccessoryParent = null;
+    }
+
+    const hideTop = accId === 'santa_hat' || accId === 'wizard_hat';
+    if (propTopBone) {
+      propTopBone.scale.setScalar(hideTop ? 0.001 : 1.0);
+    }
+
+    if (accId === 'none') return;
+    const socket = accId === 'sunglasses' ? glassesSocketBone : hatSocketBone;
+    if (!socket) return;
+
+    loadAccessoryGltf(accId)
+      .then((gltf) => {
+        if (disposed || myToken !== accLoadToken) return;
+        const clone = gltf.scene.clone(true);
+        clone.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            const m = (obj as THREE.Mesh).material;
+            const mats = Array.isArray(m) ? m : [m];
+            for (const mm of mats) {
+              mm.toneMapped = true;
+              if ('envMapIntensity' in mm) (mm as THREE.MeshStandardMaterial).envMapIntensity = 0.35;
+            }
+          }
+        });
+        // All 9 animal GLBs export hat_socket & glasses_socket with identity rotation (+Y up, +Z front)
+        clone.rotation.set(0, 0, 0);
+        clone.position.set(0, 0, 0);
+        socket.add(clone);
+        mountedAccessoryObj = clone;
+        mountedAccessoryParent = socket;
+      })
+      .catch((err) => {
+        console.error(`Failed to load accessory GLB (${accId}):`, err);
+      });
+  };
 
   const findBone = (obj: THREE.Object3D, targetName: string): THREE.Object3D | null => {
     let found: THREE.Object3D | null = null;
@@ -381,6 +448,13 @@ export function buildAnimal(animalId: AnimalId): AnimalRig {
       tailBone = findBone(cloned, 'tail_1');
       earL = findBone(cloned, 'ear_L');
       earR = findBone(cloned, 'ear_R');
+      propTopBone = findBone(cloned, 'prop_top');
+      hatSocketBone = findBone(cloned, 'hat_socket') ?? headBone;
+      glassesSocketBone = findBone(cloned, 'glasses_socket') ?? headBone;
+
+      if (desiredAccessory !== 'none') {
+        applyMountedAccessory(desiredAccessory);
+      }
 
       playClip('idle', 0.05, false);
     })
@@ -485,6 +559,12 @@ export function buildAnimal(animalId: AnimalId): AnimalRig {
       if (activeClipName !== target) {
         playClip(target, 0.18, false);
       }
+    } else if (feverActive) {
+      // Fever Time! Character dances joyfully nonstop!
+      const target = Math.floor(elapsed / 2.2) % 2 === 0 ? 'dance' : 'cheer';
+      if (activeClipName !== target) {
+        playClip(target, 0.2, false);
+      }
     } else if ((mood === 'happy' || mood === 'cheer') && celebrateTimer > 0) {
       celebrateTimer -= dt;
       if (activeClipName !== celebrateClip) {
@@ -538,6 +618,11 @@ export function buildAnimal(animalId: AnimalId): AnimalRig {
     restoreBoneOverlay(lidR);
     if (mixer) {
       mixer.update(dt);
+    }
+
+    // Keep prop_top hidden while wearing full hat (after mixer updates bone scales!)
+    if (propTopBone && (desiredAccessory === 'santa_hat' || desiredAccessory === 'wizard_hat')) {
+      propTopBone.scale.setScalar(0.001);
     }
 
     // 3. Layer live aim-tracking head rotation ON TOP of animation mixer
@@ -611,12 +696,12 @@ export function buildAnimal(animalId: AnimalId): AnimalRig {
         spawnComicFx('heart');
         comicCooldown = activeClipName === 'wink' ? 0.9 : 0.62;
       }
-    } else if (activeClipName === 'cheer' || activeClipName === 'dance') {
-      targetAura = 0.65;
+    } else if (activeClipName === 'cheer' || activeClipName === 'dance' || feverActive) {
+      targetAura = feverActive ? 0.95 : 0.65;
       comicCooldown -= dt;
       if (comicCooldown <= 0) {
-        spawnComicFx(Math.random() < 0.55 ? 'heart' : 'star');
-        comicCooldown = 0.34;
+        spawnComicFx(Math.random() < 0.45 ? 'heart' : Math.random() < 0.7 ? 'star' : 'sparkle');
+        comicCooldown = feverActive ? 0.2 : 0.34;
       }
     } else if (mood === 'cast') {
       targetAura = 0.95;
@@ -750,6 +835,10 @@ export function buildAnimal(animalId: AnimalId): AnimalRig {
     triggerSkillReadyReaction,
     triggerPetReaction,
     setTitleMode,
+    setAccessory: applyMountedAccessory,
+    setFeverMode: (active: boolean) => {
+      feverActive = active;
+    },
     dispose,
   };
 }

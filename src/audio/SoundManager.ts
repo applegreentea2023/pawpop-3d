@@ -92,6 +92,45 @@ const BGM_THEMES: Record<AnimalId, BgmTheme> = {
       [59, 62, 64],
     ],
   },
+  // Capybara Yuzu Onsen: super chill lo-fi F major pentatonic (104 BPM)
+  capybara: {
+    bpm: 104,
+    melodyWave: 'sine',
+    melody: [69, 0, 72, 74, 77, 0, 74, 72, 69, 0, 72, 69, 67, 0, 65, 0],
+    bass: [53, 50, 46, 48],
+    chords: [
+      [60, 65, 69],
+      [58, 62, 65],
+      [58, 62, 67],
+      [60, 64, 67],
+    ],
+  },
+  // Fox Shrine: spirited Japanese Yo-scale pentatonic dance (126 BPM)
+  fox: {
+    bpm: 126,
+    melodyWave: 'triangle',
+    melody: [74, 76, 79, 81, 86, 0, 81, 79, 76, 79, 81, 0, 79, 76, 74, 0],
+    bass: [50, 55, 57, 55],
+    chords: [
+      [62, 67, 69],
+      [67, 69, 74],
+      [64, 69, 71],
+      [62, 67, 71],
+    ],
+  },
+  // Owl Starry Library: twinkling celesta waltz-feel (112 BPM)
+  owl: {
+    bpm: 112,
+    melodyWave: 'sine',
+    melody: [76, 79, 83, 84, 83, 79, 76, 0, 74, 78, 81, 83, 81, 78, 76, 0],
+    bass: [52, 48, 50, 47],
+    chords: [
+      [64, 67, 71],
+      [60, 64, 67],
+      [62, 66, 69],
+      [59, 63, 66],
+    ],
+  },
 };
 
 export class SoundManager {
@@ -99,6 +138,7 @@ export class SoundManager {
   private muted = false;
   private bgmMuted = false;
   private bgmTheme: AnimalId = 'cat';
+  private feverActive = false;
 
   private bgmMasterGain: GainNode | null = null;
   private bgmFilter: BiquadFilterNode | null = null;
@@ -131,6 +171,13 @@ export class SoundManager {
 
   setBgmTheme(animalId: AnimalId): void {
     this.bgmTheme = animalId;
+  }
+
+  setFeverMode(active: boolean): void {
+    this.feverActive = active;
+    if (this.ctx && this.bgmFilter) {
+      this.bgmFilter.frequency.setTargetAtTime(active ? 3600 : 2200, this.ctx.currentTime, 0.15);
+    }
   }
 
   unlock(): void {
@@ -185,7 +232,8 @@ export class SoundManager {
       while (this.bgmNextNoteTime < this.ctx.currentTime + lookahead) {
         this.scheduleBgmStep(this.bgmStep, this.bgmNextNoteTime);
         const theme = BGM_THEMES[this.bgmTheme];
-        const eighthDur = 60 / theme.bpm / 2;
+        const bpm = theme.bpm * (this.feverActive ? 1.16 : 1.0);
+        const eighthDur = 60 / bpm / 2;
         this.bgmNextNoteTime += eighthDur;
         this.bgmStep = (this.bgmStep + 1) % 16;
       }
@@ -502,10 +550,108 @@ export class SoundManager {
         sweep.stop(now + 0.4);
       }
       this.playRainbow();
+    } else if (animalId === 'fox') {
+      this.playLightning();
+      this.playBomb();
+    } else if (animalId === 'capybara') {
+      this.playRainbow();
+      this.playDrop(2);
+    } else if (animalId === 'owl') {
+      this.playIceCrack();
+      this.playSkillReady();
     } else {
       this.playIceCrack();
       this.playRainbow();
     }
+  }
+
+  playChainBreak(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [980, 1420].forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(f, now + i * 0.035);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.45, now + 0.1 + i * 0.035);
+      gain.gain.setValueAtTime(0.06, now + i * 0.035);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11 + i * 0.035);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now + i * 0.035);
+      osc.stop(now + 0.12 + i * 0.035);
+    });
+    this.playNoiseBurst(0.08, 3200, 0.06);
+  }
+
+  playPortalWarp(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(280, now);
+    osc.frequency.exponentialRampToValueAtTime(1180, now + 0.14);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.24);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.14, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.28);
+  }
+
+  playBossHit(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(92, now + 0.16);
+    gain.gain.setValueAtTime(0.22, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.19);
+  }
+
+  playFeverStart(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98].forEach((f, i) => {
+      const now = ctx.currentTime + i * 0.05;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.14, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.3);
+    });
+  }
+
+  playCoin(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [987.77, 1318.51].forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now + i * 0.06);
+      gain.gain.setValueAtTime(0.001, now + i * 0.06);
+      gain.gain.linearRampToValueAtTime(0.12, now + i * 0.06 + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.18);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now + i * 0.06);
+      osc.stop(now + i * 0.06 + 0.2);
+    });
   }
 
   playCeilingWarn(): void {
