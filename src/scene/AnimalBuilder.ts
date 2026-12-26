@@ -125,6 +125,71 @@ function loadAnimalGltf(animalId: AnimalId): Promise<GLTF> {
   return promise;
 }
 
+let sharedPlushNormalTex: THREE.CanvasTexture | null = null;
+function getPlushFurNormalMap(): THREE.CanvasTexture {
+  if (sharedPlushNormalTex) return sharedPlushNormalTex;
+  const size = 256;
+  const heights = new Float32Array(size * size);
+  let seed = 1337;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < heights.length; i++) {
+    heights[i] = rand();
+  }
+  // Smooth micro-tuft blur with seamless wrap
+  const smooth = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    const ym = (y - 1 + size) % size;
+    const yp = (y + 1) % size;
+    for (let x = 0; x < size; x++) {
+      const xm = (x - 1 + size) % size;
+      const xp = (x + 1) % size;
+      smooth[y * size + x] =
+        (heights[y * size + x] * 4 +
+          heights[y * size + xm] +
+          heights[y * size + xp] +
+          heights[ym * size + x] +
+          heights[yp * size + x]) /
+        8;
+    }
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const strength = 2.6;
+  for (let y = 0; y < size; y++) {
+    const ym = (y - 1 + size) % size;
+    const yp = (y + 1) % size;
+    for (let x = 0; x < size; x++) {
+      const xm = (x - 1 + size) % size;
+      const xp = (x + 1) % size;
+      const dx = (smooth[y * size + xp] - smooth[y * size + xm]) * strength;
+      const dy = (smooth[yp * size + x] - smooth[ym * size + x]) * strength;
+      const nx = -dx;
+      const ny = -dy;
+      const nz = 1.0;
+      const inv = 1.0 / Math.hypot(nx, ny, nz);
+      const off = (y * size + x) * 4;
+      img.data[off] = Math.round((nx * inv * 0.5 + 0.5) * 255);
+      img.data[off + 1] = Math.round((ny * inv * 0.5 + 0.5) * 255);
+      img.data[off + 2] = Math.round((nz * inv * 0.5 + 0.5) * 255);
+      img.data[off + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 4);
+  tex.needsUpdate = true;
+  sharedPlushNormalTex = tex;
+  return tex;
+}
+
 let sharedShadowTex: THREE.CanvasTexture | null = null;
 function getContactShadowTexture(): THREE.CanvasTexture {
   if (sharedShadowTex) return sharedShadowTex;
@@ -421,7 +486,19 @@ export function buildAnimal(animalId: AnimalId): AnimalRig {
           for (const m of mats) {
             m.toneMapped = true;
             if ('envMapIntensity' in m) {
-              (m as THREE.MeshStandardMaterial).envMapIntensity = 0.28;
+              const std = m as THREE.MeshStandardMaterial;
+              std.envMapIntensity = 0.28;
+              // Add silky flocked-velvet fiber normal map strictly to matte plush fur (never vinyl/snake/eyes/metal!)
+              if (std.roughness >= 0.72 && std.metalness < 0.1) {
+                std.normalMap = getPlushFurNormalMap();
+                std.normalScale.set(0.24, 0.24);
+                if ('sheen' in std) {
+                  const phys = std as THREE.MeshPhysicalMaterial;
+                  phys.sheen = Math.max(phys.sheen, 0.9);
+                  phys.sheenRoughness = 0.62;
+                }
+                std.needsUpdate = true;
+              }
             }
           }
         }

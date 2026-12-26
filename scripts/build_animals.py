@@ -34,6 +34,7 @@ PREVIEW_IDLE_PATH = os.path.join(SCRATCH_DIR, "animals_preview.png")
 PREVIEW_WAVE_PATH = os.path.join(SCRATCH_DIR, "animals_wave_preview.png")
 PREVIEW_EXPR_PATH = os.path.join(SCRATCH_DIR, "animals_expr_preview.png")
 PREVIEW_NEW_ANIMALS_PATH = os.path.join(SCRATCH_DIR, "new_animals_preview.png")
+PREVIEW_PORTRAITS_PATH = os.path.join(SCRATCH_DIR, "all9_portraits_match.png")
 
 os.makedirs(MODELS_DIR, exist_ok=True)
 os.makedirs(SCRATCH_DIR, exist_ok=True)
@@ -178,9 +179,26 @@ def apply_scale_rot(obj):
     bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
 
 
+def ensure_box_uv(bm, scale=2.2):
+    """Assign clean seamless triplanar box-projected UVs for flocked-velvet normal mapping."""
+    uv_layer = bm.loops.layers.uv.verify()
+    for f in bm.faces:
+        n = f.normal
+        ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+        for loop in f.loops:
+            co = loop.vert.co
+            if az >= ax and az >= ay:
+                loop[uv_layer].uv = (co.x * scale, co.y * scale)
+            elif ax >= ay:
+                loop[uv_layer].uv = (co.y * scale, co.z * scale)
+            else:
+                loop[uv_layer].uv = (co.x * scale, co.z * scale)
+
+
 def create_mesh_obj(name, bm, mat, bone_tag="body", subsurf=0):
     me = bpy.data.meshes.new(name)
     bm.normal_update()
+    ensure_box_uv(bm, scale=2.2)
     bm.to_mesh(me)
     bm.free()
     obj = bpy.data.objects.new(name, me)
@@ -397,44 +415,192 @@ def make_eyelid_shell(name, eye_center, radius, mat, bone_tag):
     return obj
 
 
-def make_doll_eye(prefix, side, center, iris_r, iris_hex, eyelid_hex, happy_hex="#2c1614", happy_z_off=0.0):
+def make_sparkle_star4(name, center, radius, mat, bone_tag="head"):
+    """Crisp 3D 4-point star catchlight (✦) facing camera (-Y)."""
+    bm = bmesh.new()
+    cx, cy, cz = center
+    r_out = radius
+    r_in = radius * 0.28
+    thick = radius * 0.16
+    vf, vb = [], []
+    for i in range(8):
+        ang = i * (math.pi / 4.0)
+        r = r_out if i % 2 == 0 else r_in
+        vf.append(bm.verts.new((cx + math.cos(ang) * r, cy - thick, cz + math.sin(ang) * r)))
+        vb.append(bm.verts.new((cx + math.cos(ang) * r, cy + thick, cz + math.sin(ang) * r)))
+    cf = bm.verts.new((cx, cy - thick * 1.35, cz))
+    cb = bm.verts.new((cx, cy + thick * 1.35, cz))
+    for i in range(8):
+        j = (i + 1) % 8
+        bm.faces.new((cf, vf[i], vf[j]))
+        bm.faces.new((cb, vb[j], vb[i]))
+        bm.faces.new((vf[i], vb[i], vb[j], vf[j]))
+    return create_mesh_obj(name, bm, mat, bone_tag=bone_tag)
+
+
+def make_doll_eye(prefix, side, center, iris_r, iris_hex, eyelid_hex,
+                  happy_hex="#2c1614", happy_z_off=0.0,
+                  lower_iris_hex=None, iris_ring_hex=None, use_star=True, sclera=True, lashes=False):
     cx, cy, cz = center
     eye_tag = f"eye_{side}"
     lid_tag = f"lid_{side}"
     happy_tag = f"happy_{side}"
     objs = []
 
-    mat_liner = make_glossy_mat(f"{prefix}_liner_{side}_m", "#221210", roughness=0.32, coat=0.2)
-    mat_iris = make_glossy_mat(f"{prefix}_iris_{side}_m", iris_hex, roughness=0.06, coat=1.0)
+    mat_liner = make_glossy_mat(f"{prefix}_liner_{side}_m", "#221210", roughness=0.30, coat=0.25)
+    mat_iris = make_glossy_mat(f"{prefix}_iris_{side}_m", iris_hex, roughness=0.05, coat=1.0)
     mat_pupil = make_glossy_mat(f"{prefix}_pupil_{side}_m", "#120a0c", roughness=0.04, coat=1.0)
-    mat_spec = make_glossy_mat(f"{prefix}_spec_{side}_m", "#ffffff", roughness=0.04, coat=0.8, emit_hex="#ffffff", emit_str=0.22)
+    mat_spec = make_glossy_mat(f"{prefix}_spec_{side}_m", "#ffffff", roughness=0.04, coat=0.9, emit_hex="#ffffff", emit_str=0.26)
 
-    objs.append(make_uv_sphere(f"{prefix}_liner_{side}", (cx, cy + iris_r * 0.14, cz),
-                               (iris_r * 1.04, iris_r * 0.58, iris_r * 1.07), mat_liner, segs=22, rings=16, bone_tag=eye_tag))
-    objs.append(make_uv_sphere(f"{prefix}_iris_{side}", (cx, cy - iris_r * 0.04, cz),
+    if sclera:
+        mat_sclera = make_glossy_mat(f"{prefix}_sclera_{side}_m", "#faf6f2", roughness=0.12, coat=0.8)
+        objs.append(make_uv_sphere(f"{prefix}_sclera_{side}", (cx, cy + iris_r * 0.22, cz - iris_r * 0.02),
+                                   (iris_r * 1.11, iris_r * 0.56, iris_r * 1.10), mat_sclera, segs=22, rings=16, bone_tag=eye_tag))
+
+    objs.append(make_uv_sphere(f"{prefix}_liner_{side}", (cx, cy + iris_r * 0.14, cz + iris_r * 0.02),
+                               (iris_r * 1.04, iris_r * 0.58, iris_r * 1.05), mat_liner, segs=22, rings=16, bone_tag=eye_tag))
+    objs.append(make_uv_sphere(f"{prefix}_iris_{side}", (cx, cy + iris_r * 0.04, cz),
                                (iris_r * 0.94, iris_r * 0.60, iris_r * 0.97), mat_iris, segs=24, rings=18, bone_tag=eye_tag))
-    objs.append(make_uv_sphere(f"{prefix}_pupil_{side}", (cx, cy - iris_r * 0.25, cz + iris_r * 0.03),
-                               (iris_r * 0.60, iris_r * 0.42, iris_r * 0.65), mat_pupil, segs=18, rings=14, bone_tag=eye_tag))
-    objs.append(make_uv_sphere(f"{prefix}_spec1_{side}",
-                               (cx - iris_r * 0.34, cy - iris_r * 0.54, cz + iris_r * 0.34),
-                               (iris_r * 0.24, iris_r * 0.13, iris_r * 0.26), mat_spec, segs=14, rings=10, bone_tag=eye_tag))
-    objs.append(make_uv_sphere(f"{prefix}_spec2_{side}",
-                               (cx + iris_r * 0.28, cy - iris_r * 0.52, cz - iris_r * 0.25),
-                               (iris_r * 0.12, iris_r * 0.08, iris_r * 0.12), mat_spec, segs=10, rings=8, bone_tag=eye_tag))
 
-    mat_lid = make_plush_mat(f"{prefix}_lid_{side}_m", eyelid_hex, roughness=0.78, sheen=0.76)
+    if iris_ring_hex:
+        mat_ring = make_glossy_mat(f"{prefix}_irisr_{side}_m", iris_ring_hex, roughness=0.06, coat=1.0,
+                                   emit_hex=iris_ring_hex, emit_str=0.22)
+        # Strictly proud of iris (-0.56 -> -0.63) and behind pupil (-0.70) for zero z-fighting!
+        objs.append(make_uv_sphere(f"{prefix}_irisr_{side}", (cx, cy - iris_r * 0.14, cz),
+                                   (iris_r * 0.84, iris_r * 0.49, iris_r * 0.86), mat_ring, segs=24, rings=16, bone_tag=eye_tag))
+
+    if lower_iris_hex:
+        mat_lo = make_glossy_mat(f"{prefix}_irisl_{side}_m", lower_iris_hex, roughness=0.06, coat=1.0,
+                                 emit_hex=lower_iris_hex, emit_str=0.10)
+        objs.append(make_uv_sphere(f"{prefix}_irisl_{side}", (cx, cy - iris_r * 0.19, cz - iris_r * 0.18),
+                                   (iris_r * 0.80, iris_r * 0.44, iris_r * 0.64), mat_lo, segs=20, rings=14, bone_tag=eye_tag))
+
+    objs.append(make_uv_sphere(f"{prefix}_pupil_{side}", (cx, cy - iris_r * 0.30, cz + iris_r * 0.02),
+                               (iris_r * 0.60, iris_r * 0.40, iris_r * 0.62), mat_pupil, segs=18, rings=14, bone_tag=eye_tag))
+
+    if use_star:
+        objs.append(make_sparkle_star4(
+            f"{prefix}_spec1_{side}",
+            (cx - iris_r * 0.28, cy - iris_r * 0.72, cz + iris_r * 0.27),
+            iris_r * 0.34, mat_spec, bone_tag=eye_tag
+        ))
+        objs.append(make_sparkle_star4(
+            f"{prefix}_spec2_{side}",
+            (cx + iris_r * 0.25, cy - iris_r * 0.70, cz - iris_r * 0.23),
+            iris_r * 0.16, mat_spec, bone_tag=eye_tag
+        ))
+    else:
+        objs.append(make_uv_sphere(f"{prefix}_spec1_{side}",
+                                   (cx - iris_r * 0.30, cy - iris_r * 0.68, cz + iris_r * 0.30),
+                                   (iris_r * 0.24, iris_r * 0.12, iris_r * 0.25), mat_spec, segs=14, rings=10, bone_tag=eye_tag))
+        objs.append(make_uv_sphere(f"{prefix}_spec2_{side}",
+                                   (cx + iris_r * 0.26, cy - iris_r * 0.66, cz - iris_r * 0.23),
+                                   (iris_r * 0.11, iris_r * 0.08, iris_r * 0.11), mat_spec, segs=10, rings=8, bone_tag=eye_tag))
+
+    if lashes:
+        sgn = -1.0 if side == "L" else 1.0
+        lp = [
+            (cx + sgn * iris_r * 0.72, cy - iris_r * 0.36, cz + iris_r * 0.50),
+            (cx + sgn * iris_r * 0.98, cy - iris_r * 0.35, cz + iris_r * 0.58),
+        ]
+        objs.append(make_rounded_capsule_tube(
+            f"{prefix}_lash_{side}_0", lp, [iris_r * 0.056, iris_r * 0.022],
+            mat_liner, segs=6, smooth_subdiv=2, cap_rings=2, bone_tag=eye_tag
+        ))
+
+    mat_lid = make_plush_mat(f"{prefix}_lid_{side}_m", eyelid_hex, roughness=0.80, sheen=0.76)
     objs.append(make_eyelid_shell(f"{prefix}_lid_{side}", (cx, cy, cz), iris_r * 1.04, mat_lid, lid_tag))
 
-    mat_happy = make_glossy_mat(f"{prefix}_happy_{side}_m", happy_hex, roughness=0.32, coat=0.15)
+    mat_happy = make_glossy_mat(f"{prefix}_happy_{side}_m", happy_hex, roughness=0.30, coat=0.15)
     arc_pts, arc_rads = [], []
     for i in range(11):
         t = (i / 10.0) * 2.0 - 1.0
         ax = cx + t * iris_r * 0.88
         az = cz + happy_z_off + (0.28 - 0.66 * t * t) * iris_r * 0.78
-        ay = cy - iris_r * 0.56 - (1.0 - t * t) * iris_r * 0.10
+        ay = cy - iris_r * 0.58 - (1.0 - t * t) * iris_r * 0.10
         arc_pts.append((ax, ay, az))
         arc_rads.append(iris_r * (0.145 - 0.055 * t * t))
     objs.append(make_rounded_capsule_tube(f"{prefix}_happy_{side}", arc_pts, arc_rads, mat_happy, segs=10, smooth_subdiv=1, cap_rings=3, bone_tag=happy_tag))
+    return objs
+
+
+def make_muzzle_puffs(prefix, center, mat, rx=0.095, ry=0.068, rz=0.072, sep=0.078, bone_tag="head"):
+    """Twin plump :3 plush muzzle cheek cushions framing the nose & smiling mouth."""
+    cx, cy, cz = center
+    return [
+        make_uv_sphere(f"{prefix}_mpuff_L", (cx - sep, cy, cz), (rx, ry, rz), mat, segs=16, rings=12, bone_tag=bone_tag),
+        make_uv_sphere(f"{prefix}_mpuff_R", (cx + sep, cy, cz), (rx, ry, rz), mat, segs=16, rings=12, bone_tag=bone_tag),
+    ]
+
+
+def make_tied_scarf(prefix, ring_z, ring_rx, ring_ry, mat_scarf, mat_gold, charm="bell", bone_tag="chest"):
+    """Snug tied fabric scarf with plump front knot, splayed pointed tails, and 3D gold charm (fish or bell)."""
+    objs = []
+    scarf_pts = [(math.cos(a) * ring_rx, math.sin(a) * ring_ry + 0.01, ring_z) for a in [2 * math.pi * i / 28 for i in range(29)]]
+    objs.append(make_rounded_capsule_tube(f"{prefix}_scarf_band", scarf_pts, [0.068] * 29, mat_scarf, segs=14, smooth_subdiv=1, cap_rings=0, closed=True, bone_tag=bone_tag))
+
+    ky = -(ring_ry - 0.01) - 0.04
+    objs.append(make_uv_sphere(f"{prefix}_scarf_knot", (0, ky, ring_z - 0.025), (0.095, 0.075, 0.075), mat_scarf, segs=16, rings=12, bone_tag=bone_tag))
+    for sgn in (-1.0, 1.0):
+        t_pts = [
+            (sgn * 0.05, ky - 0.01, ring_z - 0.04),
+            (sgn * 0.16, ky - 0.05, ring_z - 0.12),
+            (sgn * 0.25, ky - 0.04, ring_z - 0.19),
+        ]
+        objs.append(make_rounded_capsule_tube(f"{prefix}_scarf_tail_{'L' if sgn < 0 else 'R'}",
+                                              t_pts, [(0.078, 0.036), (0.066, 0.030), (0.024, 0.016)],
+                                              mat_scarf, segs=12, smooth_subdiv=3, cap_rings=3, bone_tag=bone_tag))
+
+    # Jump ring
+    jring_pts = [(math.cos(a) * 0.028, ky - 0.042, ring_z - 0.095 + math.sin(a) * 0.028) for a in [2 * math.pi * i / 14 for i in range(15)]]
+    objs.append(make_rounded_capsule_tube(f"{prefix}_jump_ring", jring_pts, [0.011] * 15, mat_gold, segs=8, smooth_subdiv=1, cap_rings=0, closed=True, bone_tag=bone_tag))
+
+    if charm == "fish":
+        fy = ky - 0.055
+        fz = ring_z - 0.175
+        mat_dark = make_glossy_mat(f"{prefix}_fish_eye_m", "#3a2510", roughness=0.25, coat=0.4)
+        objs.append(make_uv_sphere(f"{prefix}_fish_body", (-0.012, fy, fz), (0.105, 0.042, 0.068), mat_gold, segs=20, rings=14, bone_tag=bone_tag))
+        # Cute plump V-tail fin pointing viewer-right (+X)
+        for sz in (-1.0, 1.0):
+            objs.append(make_uv_sphere(f"{prefix}_fish_fin_{'U' if sz > 0 else 'D'}",
+                                       (0.095, fy, fz + sz * 0.032),
+                                       (0.055, 0.022, 0.030), mat_gold, segs=12, rings=8,
+                                       rot=(0, -sz * 0.45, 0), bone_tag=bone_tag))
+        objs.append(make_uv_sphere(f"{prefix}_fish_eye", (-0.062, fy - 0.038, fz + 0.016),
+                                   (0.014, 0.010, 0.014), mat_dark, segs=8, rings=6, bone_tag=bone_tag))
+    else:
+        by = ky - 0.048
+        bz = ring_z - 0.165
+        mat_slot = make_glossy_mat(f"{prefix}_bell_slot_m", "#2c1910", roughness=0.35, coat=0.2)
+        objs.append(make_uv_sphere(f"{prefix}_bell", (0, by, bz), (0.092, 0.092, 0.092), mat_gold, segs=20, rings=14, bone_tag=bone_tag))
+        eq_pts = [(math.cos(a) * 0.094, by + math.sin(a) * 0.094, bz - 0.012) for a in [2 * math.pi * i / 20 for i in range(21)]]
+        objs.append(make_rounded_capsule_tube(f"{prefix}_bell_rim", eq_pts, [0.010] * 21, mat_gold, segs=6, smooth_subdiv=1, cap_rings=0, closed=True, bone_tag=bone_tag))
+        objs.append(make_uv_sphere(f"{prefix}_bell_slot", (0, by - 0.088, bz - 0.028), (0.022, 0.014, 0.024), mat_slot, segs=10, rings=8, bone_tag=bone_tag))
+    return objs
+
+
+def make_fox_bow_collar(prefix, ring_z, ring_rx, ring_ry, mat_rib, mat_gold, bone_tag="chest"):
+    """Crimson satin collar with symmetrical 2-loop bow, swallowtail ends, and metallic gold jingle bell."""
+    objs = []
+    band_pts = [(math.cos(a) * ring_rx, math.sin(a) * ring_ry + 0.01, ring_z) for a in [2 * math.pi * i / 28 for i in range(29)]]
+    objs.append(make_rounded_capsule_tube(f"{prefix}_collar_band", band_pts, [0.056] * 29, mat_rib, segs=12, smooth_subdiv=1, cap_rings=0, closed=True, bone_tag=bone_tag))
+
+    ky = -(ring_ry - 0.01) - 0.045
+    objs.append(make_uv_sphere(f"{prefix}_bow_knot", (0, ky - 0.01, ring_z - 0.01), (0.068, 0.058, 0.068), mat_rib, segs=14, rings=10, bone_tag=bone_tag))
+    for sgn in (-1.0, 1.0):
+        side = "L" if sgn < 0 else "R"
+        objs.append(make_uv_sphere(f"{prefix}_bow_loop_{side}", (sgn * 0.145, ky, ring_z + 0.005),
+                                   (0.135, 0.052, 0.095), mat_rib, segs=18, rings=12,
+                                   rot=(0, sgn * 0.14, 0), bone_tag=bone_tag))
+        objs.append(make_rounded_capsule_tube(f"{prefix}_bow_tail_{side}",
+                                              [(sgn * 0.06, ky - 0.01, ring_z - 0.03), (sgn * 0.15, ky - 0.04, ring_z - 0.16)],
+                                              [(0.062, 0.026), (0.044, 0.018)], mat_rib, segs=10, smooth_subdiv=2, cap_rings=3, bone_tag=bone_tag))
+
+    # Hanging gold jingle bell
+    mat_slot = make_glossy_mat(f"{prefix}_bell_slot_m", "#2c1910", roughness=0.35, coat=0.2)
+    bz = ring_z - 0.145
+    objs.append(make_uv_sphere(f"{prefix}_bell", (0, ky - 0.032, bz), (0.088, 0.088, 0.088), mat_gold, segs=18, rings=14, bone_tag=bone_tag))
+    objs.append(make_uv_sphere(f"{prefix}_bell_slot", (0, ky - 0.114, bz - 0.024), (0.020, 0.014, 0.022), mat_slot, segs=10, rings=8, bone_tag=bone_tag))
     return objs
 
 
@@ -594,110 +760,115 @@ def _cheek_blush_mix(base, co, head_c, ox, cy, cz, rx, rz, blush_col, strength=0
 # ---------------------------------------------------------------------------
 
 def build_cat():
-    mat_body = make_plush_mat("cat_fur", use_vcol=True, roughness=0.80, sheen=0.85, sheen_tint_hex="#ffe8cc")
-    mat_collar = make_plush_mat("cat_collar", "#e83b5d", roughness=0.45, sheen=0.5, coat=0.25)
-    mat_gold = make_metal_mat("cat_gold", "#ffd152")
-    mat_dark = make_glossy_mat("cat_dark", "#3a1e18", roughness=0.28, coat=0.35)
-    mat_nose = make_glossy_mat("cat_nose", "#ff7597", roughness=0.25, coat=0.65)
-    mat_whisker = make_glossy_mat("cat_whisker", "#4a2c22", roughness=0.45, coat=0.1)
-    mat_pad = make_plush_mat("cat_pad_m", "#ff9cb4", roughness=0.56, sheen=0.4)
+    mat_body = make_plush_mat("cat_fur", use_vcol=True, roughness=0.86, sheen=0.92, sheen_tint_hex="#ffe8cc")
+    mat_scarf = make_plush_mat("cat_scarf", "#efa3b5", roughness=0.68, sheen=0.65, coat=0.08)
+    mat_cream_m = make_plush_mat("cat_cream_puff", "#f7ebdc", roughness=0.86, sheen=0.88, sheen_tint_hex="#fff8ef")
+    mat_gold = make_metal_mat("cat_gold", "#e5b94e", roughness=0.20, metallic=0.90)
+    mat_nose = make_glossy_mat("cat_nose", "#e88c95", roughness=0.24, coat=0.68)
+    mat_pad = make_plush_mat("cat_pad_m", "#e4a5a8", roughness=0.60, sheen=0.45)
 
-    torso = make_smooth_pear_torso("cat_torso", (0, 0.02, 0.60), 0.41, 0.37, 0.47, mat_body, subsurf=1)
-    head = make_smooth_mochi_head("cat_head", (0, 0.0, 1.38), 0.51, 0.46, 0.45, mat_body, subsurf=1)
+    torso = make_smooth_pear_torso("cat_torso", (0, 0.02, 0.58), 0.42, 0.38, 0.46, mat_body, subsurf=1)
+    head = make_smooth_mochi_head("cat_head", (0, 0.0, 1.38), 0.55, 0.48, 0.47, mat_body, subsurf=2)
 
-    plush_parts = [
-        (torso, "torso"),
-        (head, "head"),
-    ]
+    plush_parts = [(torso, "torso"), (head, "head")]
     arm_pts = {}
     ear_pts = {}
     for side, sgn in [("L", -1.0), ("R", 1.0)]:
-        # Start arm capsule DEEP inside torso (|x| = 0.22) so rotating NEVER separates or notches!
-        ap = [(sgn * 0.22, -0.01, 0.84), (sgn * 0.46, -0.06, 0.72), (sgn * 0.62, -0.10, 0.55)]
+        ap = [(sgn * 0.23, -0.01, 0.83), (sgn * 0.48, -0.06, 0.71), (sgn * 0.62, -0.10, 0.54)]
         arm_pts[side] = ap
-        plush_parts.append((make_rounded_capsule_tube(f"cat_arm_{side}", ap, [0.148, 0.128, 0.118], mat_body, segs=22), f"arm_{side}"))
+        plush_parts.append((make_rounded_capsule_tube(f"cat_arm_{side}", ap, [0.150, 0.130, 0.120], mat_body, segs=22), f"arm_{side}"))
         plush_parts.append((make_rounded_capsule_tube(f"cat_leg_{side}",
                                                       [(sgn * 0.20, -0.01, 0.34), (sgn * 0.21, -0.05, 0.13)],
                                                       [0.148, 0.138], mat_body, segs=20), f"leg_{side}"))
         plush_parts.append((make_uv_sphere(f"cat_foot_{side}", (sgn * 0.21, -0.11, 0.11), (0.142, 0.19, 0.11), mat_body, segs=20, rings=14), f"leg_{side}"))
-        # Ears embedded deep inside skull
-        ep = [(sgn * 0.26, 0.02, 1.62), (sgn * 0.36, 0.01, 1.86), (sgn * 0.43, 0.0, 2.04)]
+        ep = [(sgn * 0.27, 0.02, 1.62), (sgn * 0.42, 0.01, 1.82), (sgn * 0.53, 0.0, 1.97)]
         ear_pts[side] = ep
-        plush_parts.append((make_rounded_capsule_tube(f"cat_ear_{side}", ep, [(0.16, 0.105), (0.115, 0.075), (0.042, 0.032)], mat_body, segs=20), f"ear_{side}"))
+        plush_parts.append((make_rounded_capsule_tube(f"cat_ear_{side}", ep, [(0.205, 0.125), (0.145, 0.088), (0.048, 0.036)], mat_body, segs=22), f"ear_{side}"))
 
-    t_pts = [(0.06, 0.24, 0.34), (0.30, 0.46, 0.46), (0.48, 0.50, 0.72), (0.42, 0.44, 0.98), (0.34, 0.38, 1.14)]
-    plush_parts.append((make_rounded_capsule_tube("cat_tail", t_pts, [0.108, 0.104, 0.102, 0.096, 0.084], mat_body, segs=20), "tail"))
+    t_pts = [(0.06, 0.24, 0.34), (0.32, 0.48, 0.46), (0.50, 0.52, 0.72), (0.44, 0.44, 0.98), (0.36, 0.38, 1.16)]
+    plush_parts.append((make_rounded_capsule_tube("cat_tail", t_pts, [0.112, 0.110, 0.108, 0.100, 0.088], mat_body, segs=22), "tail"))
 
-    c_orange = hex_to_rgba("#f59c4c")
-    c_orange_hi = hex_to_rgba("#fab56e")
-    c_cream = hex_to_rgba("#fff4e3")
-    c_stripe = hex_to_rgba("#cc6622")
-    c_ear_pink = hex_to_rgba("#ff9eb8")
-    c_blush = hex_to_rgba("#ff82a8")
+    c_orange = hex_to_rgba("#e8a366")
+    c_orange_hi = hex_to_rgba("#f2ba80")
+    c_cream = hex_to_rgba("#f2dec4")
+    c_muzzle = hex_to_rgba("#f7ebdc")
+    c_stripe = hex_to_rgba("#c97a42")
+    c_ear_pink = hex_to_rgba("#e9a8a8")
+    c_blush = hex_to_rgba("#e88f99")
 
-    def cat_color(v, n):
-        col = mix_rgba(c_orange, c_orange_hi, smoothstep(0.3, 1.8, v.z))
-        if v.y < -0.10 and v.z > 0.18 and v.z < 0.96:
-            bd = math.sqrt((v.x / 0.25) ** 2 + ((v.z - 0.55) / 0.34) ** 2)
-            col = mix_rgba(col, c_cream, 1.0 - smoothstep(0.75, 1.08, bd))
-        if v.z < 0.22:
-            col = mix_rgba(col, c_cream, 1.0 - smoothstep(0.14, 0.22, v.z))
-        if abs(v.x) > 0.52 and v.z > 0.40 and v.z < 0.72:
-            col = mix_rgba(col, c_cream, smoothstep(0.52, 0.60, abs(v.x)))
-        if v.y < -0.26 and v.z > 1.12 and v.z < 1.35:
-            md = math.sqrt((v.x / 0.21) ** 2 + ((v.z - 1.24) / 0.115) ** 2)
-            col = mix_rgba(col, c_cream, 1.0 - smoothstep(0.68, 1.05, md))
-        if v.y < -0.22 and v.z > 1.57 and v.z < 1.77 and abs(v.x) < 0.19:
-            ax = abs(v.x)
-            z_span = smoothstep(1.57, 1.59, v.z) * (1.0 - smoothstep(1.74, 1.76, v.z))
-            c_prong = (1.0 - smoothstep(0.016, 0.028, ax)) * z_span
-            o_x = 0.092 + (v.z - 1.58) * 0.14
-            o_prong = (1.0 - smoothstep(0.016, 0.028, abs(ax - o_x))) * z_span
-            arch = (1.0 - smoothstep(0.015, 0.028, abs(v.z - (1.73 - ax * 0.22)))) * (1.0 - smoothstep(0.11, 0.13, ax))
-            col = mix_rgba(col, c_stripe, max(c_prong, o_prong, arch) * 0.88)
-        if v.z > 1.24 and v.z < 1.44 and abs(v.x) > 0.36 and v.y < 0.06 and v.y > -0.34:
-            sd = abs((v.z - 1.34) % 0.08 - 0.04)
-            col = mix_rgba(col, c_stripe, (1.0 - smoothstep(0.008, 0.02, sd)) * 0.65)
-        if v.z > 1.72 and v.y < -0.02 and abs(v.x) > 0.24:
-            ed = math.sqrt(((abs(v.x) - 0.35) / 0.085) ** 2 + ((v.z - 1.85) / 0.12) ** 2)
-            col = mix_rgba(col, c_ear_pink, (1.0 - smoothstep(0.45, 0.95, ed)) * (1.0 - smoothstep(-0.2, 0.15, n.y)))
-        if v.y > 0.30 and v.z > 0.42:
-            ring = math.sin(v.z * 26.0 + v.y * 8.0)
-            col = mix_rgba(col, c_stripe, smoothstep(0.25, 0.55, ring) * 0.88)
-        col = _cheek_blush_mix(col, v, (0, 0, 1.38), 0.30, -0.36, 1.26, 0.11, 0.075, c_blush, 0.62)
-        return mul_rgb(col, 0.90 + 0.10 * smoothstep(0.0, 0.9, v.z))
+    def cat_color(v, n, ptag):
+        col = mix_rgba(c_orange, c_orange_hi, smoothstep(0.3, 1.85, v.z))
+        if ptag == "torso" and v.y < -0.08 and v.z > 0.16 and v.z < 0.95:
+            bd = math.sqrt((v.x / 0.27) ** 2 + ((v.z - 0.53) / 0.35) ** 2)
+            col = mix_rgba(col, c_cream, 1.0 - smoothstep(0.72, 1.06, bd))
+        if ptag == "torso" and abs(v.x) > 0.24 and v.z > 0.26 and v.z < 0.72:
+            sd = abs(((v.z - 0.28) % 0.14) - 0.07)
+            col = mix_rgba(col, c_stripe, (1.0 - smoothstep(0.012, 0.032, sd)) * smoothstep(0.24, 0.34, abs(v.x)) * 0.65)
+        if ptag in ("leg_L", "leg_R") and v.z < 0.21:
+            col = mix_rgba(col, c_muzzle, 1.0 - smoothstep(0.14, 0.21, v.z))
+        if ptag in ("arm_L", "arm_R"):
+            if abs(v.x) > 0.54 and v.z < 0.68:
+                col = mix_rgba(col, c_muzzle, smoothstep(0.54, 0.60, abs(v.x)))
+            else:
+                sd = abs(((abs(v.x) - 0.30) % 0.12) - 0.06)
+                col = mix_rgba(col, c_stripe, (1.0 - smoothstep(0.012, 0.028, sd)) * 0.58)
+        if ptag == "head":
+            if v.y < -0.24 and v.z > 1.12 and v.z < 1.36:
+                md = math.sqrt((v.x / 0.23) ** 2 + ((v.z - 1.24) / 0.12) ** 2)
+                col = mix_rgba(col, c_muzzle, 1.0 - smoothstep(0.65, 1.05, md))
+            # Soft feathery curved ginger tabby stripes on forehead (NO harsh blocky M!)
+            if v.y < -0.18 and v.z > 1.56 and v.z < 1.82 and abs(v.x) < 0.22:
+                ax = abs(v.x)
+                env_z = smoothstep(1.56, 1.61, v.z) * (1.0 - smoothstep(1.76, 1.82, v.z))
+                s_mid = 1.0 - smoothstep(0.016, 0.044, ax)
+                s_side_x = 0.105 + (v.z - 1.58) * 0.24
+                s_side = 1.0 - smoothstep(0.016, 0.044, abs(ax - s_side_x))
+                col = mix_rgba(col, c_stripe, max(s_mid, s_side) * env_z * 0.72)
+            # 2 soft horizontal cheek tabby stripes per side
+            if v.z > 1.26 and v.z < 1.48 and abs(v.x) > 0.36 and v.y < 0.08 and v.y > -0.36:
+                sd = abs((v.z - 1.34) % 0.09 - 0.045)
+                fade_x = smoothstep(0.36, 0.44, abs(v.x))
+                col = mix_rgba(col, c_stripe, (1.0 - smoothstep(0.008, 0.026, sd)) * fade_x * 0.62)
+            col = _cheek_blush_mix(col, v, (0, 0, 1.38), 0.32, -0.38, 1.26, 0.12, 0.082, c_blush, 0.65)
+        if ptag in ("ear_L", "ear_R") and v.z > 1.70 and v.y < -0.02:
+            ed = math.sqrt(((abs(v.x) - 0.41) / 0.105) ** 2 + ((v.z - 1.82) / 0.115) ** 2)
+            col = mix_rgba(col, c_ear_pink, (1.0 - smoothstep(0.42, 0.95, ed)) * (1.0 - smoothstep(-0.2, 0.15, n.y)))
+        if ptag == "tail" and v.z > 0.40:
+            ring = math.sin(v.z * 26.0 + v.y * 7.0)
+            col = mix_rgba(col, c_stripe, smoothstep(0.22, 0.58, ring) * 0.82)
+        return mul_rgb(col, 0.91 + 0.09 * smoothstep(0.0, 0.9, v.z))
 
-    for obj, _ in plush_parts:
-        paint_vcol_surface(obj, cat_color)
+    for obj, ptag in plush_parts:
+        paint_vcol_surface(obj, lambda v, n, _t=ptag: cat_color(v, n, _t))
 
     accs = []
-    collar_pts = [(math.cos(a) * 0.30, math.sin(a) * 0.27 + 0.01, 0.99) for a in [2 * math.pi * i / 26 for i in range(27)]]
-    accs.append(make_rounded_capsule_tube("cat_collar", collar_pts, [0.052] * 27, mat_collar, segs=12, smooth_subdiv=1, cap_rings=0, closed=True, bone_tag="chest"))
-    accs.append(make_uv_sphere("cat_bell", (0, -0.305, 0.93), (0.082, 0.082, 0.082), mat_gold, segs=18, rings=14, bone_tag="chest"))
-    accs.append(make_uv_sphere("cat_bell_slot", (0, -0.38, 0.90), (0.022, 0.016, 0.022), mat_dark, segs=10, rings=8, bone_tag="chest"))
-    accs.append(make_uv_sphere("cat_pad_r", (0.64, -0.215, 0.55), (0.050, 0.022, 0.044), mat_pad, segs=12, rings=8, bone_tag="arm_R_low"))
-    accs.append(make_uv_sphere("cat_pad_l", (-0.64, -0.215, 0.55), (0.050, 0.022, 0.044), mat_pad, segs=12, rings=8, bone_tag="arm_L_low"))
+    # Signature baby-pink tied fabric scarf + metallic gold 3D fish charm!
+    accs.extend(make_tied_scarf("cat", 0.98, 0.33, 0.30, mat_scarf, mat_gold, charm="fish", bone_tag="chest"))
+    # Fluffy cream inner-ear tufts
     for side, sgn in [("L", -1.0), ("R", 1.0)]:
-        accs.extend(make_paw_pads(f"cat_fpad_{side}", (sgn * 0.21, -0.27, 0.085), "#ff9cb4", f"leg_{side}"))
-    accs.extend(make_doll_eye("cat", "L", (-0.195, -0.405, 1.385), 0.112, "#8a4818", "#f7a85d"))
-    accs.extend(make_doll_eye("cat", "R", (0.195, -0.405, 1.385), 0.112, "#8a4818", "#f7a85d"))
-    cat_brows, cat_brow_c = make_eyebrows("cat", (-0.195, -0.405, 1.385), (0.195, -0.405, 1.385), 0.112, "#3a1e18", 1.22)
+        accs.append(make_uv_sphere(f"cat_etuft_{side}", (sgn * 0.31, -0.06, 1.74), (0.045, 0.036, 0.036), mat_cream_m, segs=12, rings=8, bone_tag=f"ear_{side}_1"))
+        accs.extend(make_paw_pads(f"cat_fpad_{side}", (sgn * 0.21, -0.27, 0.085), "#e4a5a8", f"leg_{side}"))
+    accs.append(make_uv_sphere("cat_pad_r", (0.64, -0.215, 0.54), (0.052, 0.022, 0.046), mat_pad, segs=12, rings=8, bone_tag="arm_R_low"))
+    accs.append(make_uv_sphere("cat_pad_l", (-0.64, -0.215, 0.54), (0.052, 0.022, 0.046), mat_pad, segs=12, rings=8, bone_tag="arm_L_low"))
+    # Huge glossy dark chocolate starry eyes + delicate outer lashes (NO wire whiskers!)
+    accs.extend(make_doll_eye("cat", "L", (-0.21, -0.43, 1.39), 0.144, "#351d15", "#f0b476", lower_iris_hex="#6b3f28", use_star=True, sclera=True, lashes=True))
+    accs.extend(make_doll_eye("cat", "R", (0.21, -0.43, 1.39), 0.144, "#351d15", "#f0b476", lower_iris_hex="#6b3f28", use_star=True, sclera=True, lashes=True))
+    cat_brows, cat_brow_c = make_eyebrows("cat", (-0.21, -0.43, 1.39), (0.21, -0.43, 1.39), 0.144, "#7d4b2a", 1.15)
     accs.extend(cat_brows)
-    accs.append(make_uv_sphere("cat_nose", (0, -0.48, 1.295), (0.044, 0.032, 0.032), mat_nose, segs=14, rings=10, bone_tag="head"))
-    accs.extend(make_cheerful_mouth("cat", (0, -0.478, 1.215), 0.092))
-    for sgn in [-1, 1]:
-        for j, dz in enumerate([0.022, -0.022]):
-            w_pts = [(sgn * 0.24, -0.42, 1.265 + dz), (sgn * 0.42, -0.39, 1.255 + dz * 1.4), (sgn * 0.58, -0.32, 1.24 + dz * 1.8)]
-            accs.append(make_rounded_capsule_tube(f"cat_wh_{sgn}_{j}", w_pts, [0.008, 0.006, 0.004], mat_whisker, segs=6, smooth_subdiv=2, cap_rings=2, bone_tag="head"))
+    accs.extend(make_muzzle_puffs("cat", (0, -0.48, 1.245), mat_cream_m, rx=0.095, ry=0.068, rz=0.068, sep=0.072))
+    accs.append(make_uv_sphere("cat_nose", (0, -0.525, 1.288), (0.042, 0.030, 0.030), mat_nose, segs=14, rings=10, bone_tag="head"))
+    accs.extend(make_cheerful_mouth("cat", (0, -0.516, 1.21), 0.096))
 
     spec = {
         "kind": "biped",
         "hips": (0, 0.02, 0.36),
-        "spine": (0, 0.02, 0.60),
-        "chest": (0, 0.01, 0.86),
-        "neck": (0, 0.01, 1.00),
+        "spine": (0, 0.02, 0.58),
+        "chest": (0, 0.01, 0.85),
+        "neck": (0, 0.01, 0.99),
         "head": (0, 0.0, 1.38),
-        "head_top": (0, 0.0, 1.82),
+        "head_top": (0, 0.0, 1.85),
+        "hat_socket": (0, 0.0, 1.82),
+        "glasses_socket": (0, -0.535, 1.39),
         "arm_L": arm_pts["L"],
         "arm_R": arm_pts["R"],
         "leg_L": ((-0.20, -0.02, 0.30), (-0.21, -0.05, 0.02)),
@@ -705,179 +876,200 @@ def build_cat():
         "ear_L": ear_pts["L"],
         "ear_R": ear_pts["R"],
         "tail": t_pts,
-        "eye_L": (-0.195, -0.405, 1.385),
-        "eye_R": (0.195, -0.405, 1.385),
+        "eye_L": (-0.21, -0.43, 1.39),
+        "eye_R": (0.21, -0.43, 1.39),
         "brow_L": cat_brow_c["L"],
         "brow_R": cat_brow_c["R"],
-        "mouth": (0, -0.478, 1.215),
+        "mouth": (0, -0.516, 1.21),
     }
     return plush_parts, accs, spec
 
 
 def build_dog():
-    mat_body = make_plush_mat("dog_fur", use_vcol=True, roughness=0.80, sheen=0.85, sheen_tint_hex="#ffeacc")
-    mat_scarf = make_plush_mat("dog_scarf", "#e84a3d", roughness=0.68, sheen=0.7)
-    mat_gold = make_metal_mat("dog_gold", "#ffd252")
-    mat_dark = make_glossy_mat("dog_dark", "#241612", roughness=0.14, coat=0.9)
-    mat_pink = make_plush_mat("dog_pink", "#ff89a6", roughness=0.45, sheen=0.5)
+    # Smooth satin collectible toy-vinyl Shiba Inu!
+    mat_body = make_plush_mat("dog_vinyl", use_vcol=True, roughness=0.30, sheen=0.10, sheen_tint_hex="#fff4e6", coat=0.52)
+    mat_scarf = make_plush_mat("dog_bandana", "#c93433", roughness=0.44, sheen=0.35, coat=0.22)
+    mat_cream_m = make_plush_mat("dog_cream_m", "#f6efe2", roughness=0.30, sheen=0.10, coat=0.50)
+    mat_gold = make_metal_mat("dog_gold", "#e2b445", roughness=0.20, metallic=0.90)
+    mat_dark = make_glossy_mat("dog_dark", "#3b2620", roughness=0.14, coat=0.92)
+    mat_pink = make_plush_mat("dog_pink", "#e48a93", roughness=0.42, sheen=0.4)
 
-    torso = make_smooth_pear_torso("dog_torso", (0, 0.02, 0.60), 0.43, 0.39, 0.48, mat_body, subsurf=1)
-    head = make_smooth_mochi_head("dog_head", (0, 0.0, 1.38), 0.53, 0.46, 0.46, mat_body, subsurf=1)
+    torso = make_smooth_pear_torso("dog_torso", (0, 0.02, 0.58), 0.44, 0.40, 0.46, mat_body, subsurf=1)
+    head = make_smooth_mochi_head("dog_head", (0, 0.0, 1.38), 0.60, 0.48, 0.46, mat_body, subsurf=2)
 
     plush_parts = [(torso, "torso"), (head, "head")]
     arm_pts, ear_pts = {}, {}
     for side, sgn in [("L", -1.0), ("R", 1.0)]:
-        ap = [(sgn * 0.23, -0.01, 0.83), (sgn * 0.48, -0.06, 0.71), (sgn * 0.63, -0.10, 0.54)]
+        ap = [(sgn * 0.24, -0.01, 0.82), (sgn * 0.48, -0.06, 0.70), (sgn * 0.63, -0.10, 0.54)]
         arm_pts[side] = ap
         plush_parts.append((make_rounded_capsule_tube(f"dog_arm_{side}", ap, [0.152, 0.132, 0.120], mat_body, segs=22), f"arm_{side}"))
         plush_parts.append((make_rounded_capsule_tube(f"dog_leg_{side}",
                                                       [(sgn * 0.21, -0.01, 0.34), (sgn * 0.22, -0.05, 0.13)],
                                                       [0.152, 0.140], mat_body, segs=20), f"leg_{side}"))
         plush_parts.append((make_uv_sphere(f"dog_foot_{side}", (sgn * 0.22, -0.11, 0.11), (0.146, 0.195, 0.112), mat_body, segs=20, rings=14), f"leg_{side}"))
-        ep = [(sgn * 0.27, 0.02, 1.62), (sgn * 0.39, 0.0, 1.86), (sgn * 0.47, -0.02, 2.04)]
+        ep = [(sgn * 0.28, 0.02, 1.64), (sgn * 0.41, 0.0, 1.90), (sgn * 0.50, -0.02, 2.12)]
         ear_pts[side] = ep
-        plush_parts.append((make_rounded_capsule_tube(f"dog_ear_{side}", ep, [(0.168, 0.105), (0.122, 0.075), (0.046, 0.036)], mat_body, segs=20), f"ear_{side}"))
+        plush_parts.append((make_rounded_capsule_tube(f"dog_ear_{side}", ep, [(0.202, 0.118), (0.142, 0.082), (0.050, 0.036)], mat_body, segs=22), f"ear_{side}"))
 
-    t_pts = [(0.08, 0.24, 0.34), (0.34, 0.44, 0.48), (0.52, 0.46, 0.76), (0.40, 0.40, 0.96), (0.26, 0.34, 0.84)]
-    plush_parts.append((make_rounded_capsule_tube("dog_tail", t_pts, [0.128, 0.140, 0.136, 0.122, 0.095], mat_body, segs=20), "tail"))
+    t_pts = [(0.08, 0.24, 0.34), (0.35, 0.45, 0.50), (0.54, 0.46, 0.80), (0.40, 0.40, 1.00), (0.24, 0.34, 0.86)]
+    plush_parts.append((make_rounded_capsule_tube("dog_tail", t_pts, [0.135, 0.150, 0.148, 0.128, 0.098], mat_body, segs=22), "tail"))
 
-    c_shiba = hex_to_rgba("#e29843")
-    c_shiba_hi = hex_to_rgba("#f0b264")
-    c_cream = hex_to_rgba("#fff6e8")
-    c_blush = hex_to_rgba("#ff92a8")
+    c_shiba = hex_to_rgba("#dfa054")
+    c_shiba_hi = hex_to_rgba("#e8b268")
+    c_cream = hex_to_rgba("#f6efe2")
+    c_blush = hex_to_rgba("#ee9a99")
 
-    def dog_color(v, n):
-        col = mix_rgba(c_shiba, c_shiba_hi, smoothstep(0.3, 1.8, v.z))
-        if v.y < -0.10 and v.z > 0.18 and v.z < 0.96:
-            bd = math.sqrt((v.x / 0.28) ** 2 + ((v.z - 0.55) / 0.36) ** 2)
-            col = mix_rgba(col, c_cream, 1.0 - smoothstep(0.75, 1.08, bd))
-        if v.y < -0.14 and v.z > 1.08 and v.z < 1.38:
-            md = math.sqrt((v.x / 0.42) ** 2 + ((v.z - 1.22) / 0.16) ** 2)
-            col = mix_rgba(col, c_cream, 1.0 - smoothstep(0.68, 1.05, md))
-        if v.y < -0.26 and v.z > 1.48 and v.z < 1.66:
-            ed = math.sqrt(((abs(v.x) - 0.175) / 0.068) ** 2 + ((v.z - 1.565) / 0.044) ** 2)
-            col = mix_rgba(col, c_cream, 1.0 - smoothstep(0.55, 0.98, ed))
-        if v.z < 0.22:
+    def dog_color(v, n, ptag):
+        col = mix_rgba(c_shiba, c_shiba_hi, smoothstep(0.3, 1.85, v.z))
+        if ptag == "torso" and v.y < -0.08 and v.z > 0.16 and v.z < 0.96:
+            bd = math.sqrt((v.x / 0.30) ** 2 + ((v.z - 0.54) / 0.37) ** 2)
+            col = mix_rgba(col, c_cream, 1.0 - smoothstep(0.74, 1.06, bd))
+        if ptag == "head":
+            if v.y < -0.10 and v.z > 1.05 and v.z < 1.38:
+                md = math.sqrt((v.x / 0.48) ** 2 + ((v.z - 1.21) / 0.17) ** 2)
+                col = mix_rgba(col, c_cream, 1.0 - smoothstep(0.68, 1.04, md))
+            # Prominent crisp cream-white oval Shiba "maro" eyebrow dots!
+            if v.y < -0.24 and v.z > 1.51 and v.z < 1.69:
+                ed = math.sqrt(((abs(v.x) - 0.185) / 0.072) ** 2 + ((v.z - 1.59) / 0.050) ** 2)
+                col = mix_rgba(col, c_cream, 1.0 - smoothstep(0.55, 0.95, ed))
+            col = _cheek_blush_mix(col, v, (0, 0, 1.38), 0.35, -0.36, 1.25, 0.115, 0.078, c_blush, 0.62)
+        if ptag in ("leg_L", "leg_R") and v.z < 0.22:
             col = mix_rgba(col, c_cream, 1.0 - smoothstep(0.14, 0.22, v.z))
-        if abs(v.x) > 0.52 and v.z > 0.40 and v.z < 0.72:
+        if ptag in ("arm_L", "arm_R") and abs(v.x) > 0.52 and v.z < 0.72:
             col = mix_rgba(col, c_cream, smoothstep(0.52, 0.60, abs(v.x)))
-        if v.z > 1.72 and v.y < -0.02 and abs(v.x) > 0.26:
-            ed = math.sqrt(((abs(v.x) - 0.37) / 0.088) ** 2 + ((v.z - 1.86) / 0.12) ** 2)
-            col = mix_rgba(col, c_cream, (1.0 - smoothstep(0.45, 0.95, ed)) * (1.0 - smoothstep(-0.2, 0.15, n.y)))
-        if v.y > 0.30 and v.z > 0.74:
-            col = mix_rgba(col, c_cream, smoothstep(0.74, 0.90, v.z) * 0.75)
-        col = _cheek_blush_mix(col, v, (0, 0, 1.38), 0.32, -0.35, 1.26, 0.105, 0.072, c_blush, 0.58)
-        return mul_rgb(col, 0.90 + 0.10 * smoothstep(0.0, 0.9, v.z))
+        if ptag in ("ear_L", "ear_R") and v.z > 1.72 and v.y < -0.02:
+            ed = math.sqrt(((abs(v.x) - 0.39) / 0.092) ** 2 + ((v.z - 1.88) / 0.13) ** 2)
+            col = mix_rgba(col, c_cream, (1.0 - smoothstep(0.42, 0.95, ed)) * (1.0 - smoothstep(-0.2, 0.15, n.y)))
+        if ptag == "tail" and v.y > 0.30 and v.z > 0.72:
+            col = mix_rgba(col, c_cream, smoothstep(0.72, 0.90, v.z) * 0.78)
+        return mul_rgb(col, 0.92 + 0.08 * smoothstep(0.0, 0.9, v.z))
 
-    for obj, _ in plush_parts:
-        paint_vcol_surface(obj, dog_color)
+    for obj, ptag in plush_parts:
+        paint_vcol_surface(obj, lambda v, n, _t=ptag: dog_color(v, n, _t))
 
     accs = []
-    scarf_pts = [(math.cos(a) * 0.33, math.sin(a) * 0.30 + 0.01, 1.00) for a in [2 * math.pi * i / 26 for i in range(27)]]
-    accs.append(make_rounded_capsule_tube("dog_scarf", scarf_pts, [0.068] * 27, mat_scarf, segs=12, smooth_subdiv=1, cap_rings=0, closed=True, bone_tag="chest"))
-    accs.append(make_rounded_capsule_tube("dog_scarf_tail", [(0.16, -0.30, 0.97), (0.20, -0.37, 0.80), (0.24, -0.38, 0.68)],
-                                          [0.065, 0.058, 0.052], mat_scarf, segs=12, smooth_subdiv=2, cap_rings=3, bone_tag="chest"))
-    accs.append(make_uv_sphere("dog_charm", (0, -0.365, 0.93), (0.068, 0.038, 0.068), mat_gold, segs=14, rings=10, bone_tag="chest"))
     for side, sgn in [("L", -1.0), ("R", 1.0)]:
-        accs.extend(make_paw_pads(f"dog_fpad_{side}", (sgn * 0.22, -0.275, 0.085), "#ff9cb4", f"leg_{side}"))
-    accs.extend(make_doll_eye("dog", "L", (-0.195, -0.41, 1.39), 0.108, "#4a2a14", "#e6a252"))
-    accs.extend(make_doll_eye("dog", "R", (0.195, -0.41, 1.39), 0.108, "#4a2a14", "#e6a252"))
-    dog_brows, dog_brow_c = make_eyebrows("dog", (-0.195, -0.41, 1.39), (0.195, -0.41, 1.39), 0.108, "#2b1410", 1.32)
+        accs.extend(make_paw_pads(f"dog_fpad_{side}", (sgn * 0.22, -0.275, 0.085), "#ee9a99", f"leg_{side}"))
+    # Signature crimson red tied bandana + metallic gold jingle bell!
+    accs.extend(make_tied_scarf("dog", 0.98, 0.35, 0.31, mat_scarf, mat_gold, charm="bell", bone_tag="chest"))
+    accs.extend(make_doll_eye("dog", "L", (-0.21, -0.435, 1.40), 0.138, "#2e1a14", "#e8b268", lower_iris_hex="#6a3e24", use_star=True, sclera=True))
+    accs.extend(make_doll_eye("dog", "R", (0.21, -0.435, 1.40), 0.138, "#2e1a14", "#e8b268", lower_iris_hex="#6a3e24", use_star=True, sclera=True))
+    dog_brows, dog_brow_c = make_eyebrows("dog", (-0.21, -0.435, 1.40), (0.21, -0.435, 1.40), 0.138, "#9c6228", 1.24)
     accs.extend(dog_brows)
-    accs.append(make_uv_sphere("dog_nose", (0, -0.492, 1.29), (0.064, 0.048, 0.046), mat_dark, segs=16, rings=12, bone_tag="head"))
-    accs.extend(make_cheerful_mouth("dog", (0, -0.488, 1.205), 0.102))
-    accs.append(make_uv_sphere("dog_tongue", (0, -0.482, 1.155), (0.056, 0.048, 0.062), mat_pink, segs=14, rings=10, rot=(0.35, 0, 0), bone_tag="jaw"))
+    accs.extend(make_muzzle_puffs("dog", (0, -0.48, 1.24), mat_cream_m, rx=0.105, ry=0.072, rz=0.072, sep=0.082))
+    accs.append(make_uv_sphere("dog_nose", (0, -0.535, 1.295), (0.068, 0.048, 0.046), mat_dark, segs=16, rings=12, bone_tag="head"))
+    accs.extend(make_cheerful_mouth("dog", (0, -0.525, 1.205), 0.108))
+    accs.append(make_uv_sphere("dog_tongue", (0, -0.515, 1.155), (0.056, 0.046, 0.058), mat_pink, segs=14, rings=10, rot=(0.35, 0, 0), bone_tag="jaw"))
 
     spec = {
         "kind": "biped",
         "hips": (0, 0.02, 0.36),
-        "spine": (0, 0.02, 0.60),
-        "chest": (0, 0.01, 0.86),
-        "neck": (0, 0.01, 1.00),
+        "spine": (0, 0.02, 0.58),
+        "chest": (0, 0.01, 0.85),
+        "neck": (0, 0.01, 0.99),
         "head": (0, 0.0, 1.38),
-        "head_top": (0, 0.0, 1.83),
+        "head_top": (0, 0.0, 1.85),
+        "hat_socket": (0, 0.0, 1.83),
+        "glasses_socket": (0, -0.545, 1.40),
         "arm_L": arm_pts["L"],
         "arm_R": arm_pts["R"],
         "leg_L": ((-0.21, -0.02, 0.30), (-0.22, -0.05, 0.02)),
         "leg_R": ((0.21, -0.02, 0.30), (0.22, -0.05, 0.02)),
         "ear_L": ear_pts["L"],
         "ear_R": ear_pts["R"],
-        "jaw": ((0, -0.39, 1.20), (0, -0.49, 1.13)),
+        "jaw": ((0, -0.40, 1.20), (0, -0.52, 1.13)),
         "tail": t_pts,
-        "eye_L": (-0.195, -0.41, 1.39),
-        "eye_R": (0.195, -0.41, 1.39),
+        "eye_L": (-0.21, -0.435, 1.40),
+        "eye_R": (0.21, -0.435, 1.40),
         "brow_L": dog_brow_c["L"],
         "brow_R": dog_brow_c["R"],
-        "mouth": (0, -0.488, 1.205),
+        "mouth": (0, -0.525, 1.205),
     }
     return plush_parts, accs, spec
 
 
 def build_bunny():
-    mat_body = make_plush_mat("bunny_fur", use_vcol=True, roughness=0.82, sheen=0.88, sheen_tint_hex="#fff5fa")
-    mat_rib = make_plush_mat("bunny_ribbon", "#ff87b2", roughness=0.38, sheen=0.55, coat=0.35)
-    mat_pearl = make_glossy_mat("bunny_pearl", "#fff8fc", roughness=0.1, coat=1.0)
-    mat_gold = make_metal_mat("bunny_gold", "#ffd252")
-    mat_nose = make_glossy_mat("bunny_nose", "#ff7da0", roughness=0.28, coat=0.55)
-    mat_pad = make_plush_mat("bunny_pad_m", "#ffa6bf", roughness=0.56, sheen=0.4)
+    mat_body = make_plush_mat("bunny_fur", use_vcol=True, roughness=0.88, sheen=0.92, sheen_tint_hex="#fff5fa")
+    mat_cream_m = make_plush_mat("bunny_cream_m", "#f4eee3", roughness=0.88, sheen=0.90)
+    mat_rib = make_plush_mat("bunny_ribbon", "#f2a8ba", roughness=0.36, sheen=0.55, coat=0.38)
+    mat_pearl = make_glossy_mat("bunny_pearl", "#f7f5f2", roughness=0.10, coat=1.0)
+    mat_gold = make_metal_mat("bunny_gold", "#e8c15a", roughness=0.20, metallic=0.90)
+    mat_nose = make_glossy_mat("bunny_nose", "#eca0a8", roughness=0.26, coat=0.55)
+    mat_pad = make_plush_mat("bunny_pad_m", "#ebb5ba", roughness=0.60, sheen=0.45)
 
-    torso = make_smooth_pear_torso("bunny_torso", (0, 0.02, 0.58), 0.40, 0.37, 0.46, mat_body, subsurf=1)
-    head = make_smooth_mochi_head("bunny_head", (0, 0.0, 1.36), 0.50, 0.45, 0.45, mat_body, subsurf=1)
+    torso = make_smooth_pear_torso("bunny_torso", (0, 0.02, 0.58), 0.41, 0.37, 0.46, mat_body, subsurf=1)
+    head = make_smooth_mochi_head("bunny_head", (0, 0.0, 1.36), 0.53, 0.47, 0.47, mat_body, subsurf=2)
     cotton_tail = make_uv_sphere("bunny_tail", (0, 0.36, 0.34), (0.19, 0.185, 0.185), mat_body, segs=22, rings=16)
 
     plush_parts = [(torso, "torso"), (head, "head"), (cotton_tail, "tail")]
     arm_pts, ear_pts = {}, {}
     for side, sgn in [("L", -1.0), ("R", 1.0)]:
-        # Deep-socket rounded capsule arms embedded inside torso at |x|=0.21!
-        ap = [(sgn * 0.21, -0.01, 0.80), (sgn * 0.43, -0.07, 0.67), (sgn * 0.54, -0.11, 0.51)]
+        ap = [(sgn * 0.22, -0.01, 0.80), (sgn * 0.44, -0.07, 0.67), (sgn * 0.55, -0.11, 0.51)]
         arm_pts[side] = ap
         plush_parts.append((make_rounded_capsule_tube(f"bunny_arm_{side}", ap, [0.132, 0.118, 0.110], mat_body, segs=22), f"arm_{side}"))
         plush_parts.append((make_rounded_capsule_tube(f"bunny_leg_{side}",
                                                       [(sgn * 0.19, -0.01, 0.33), (sgn * 0.19, -0.05, 0.13)],
                                                       [0.140, 0.132], mat_body, segs=20), f"leg_{side}"))
         plush_parts.append((make_uv_sphere(f"bunny_foot_{side}", (sgn * 0.19, -0.10, 0.105), (0.136, 0.195, 0.108), mat_body, segs=20, rings=14), f"leg_{side}"))
-        # Smooth sweeping lop ears embedded inside head at |x|=0.28!
         ep = [
-            (sgn * 0.28, 0.03, 1.60),
-            (sgn * 0.56, 0.02, 1.48),
-            (sgn * 0.77, -0.01, 1.24),
-            (sgn * 0.83, -0.03, 0.96),
-            (sgn * 0.77, -0.03, 0.76),
+            (sgn * 0.29, 0.03, 1.62),
+            (sgn * 0.50, 0.02, 1.48),
+            (sgn * 0.63, -0.01, 1.22),
+            (sgn * 0.66, -0.03, 0.94),
+            (sgn * 0.60, -0.03, 0.72),
         ]
         ear_pts[side] = [ep[0], ep[2], ep[-1]]
         plush_parts.append((make_rounded_capsule_tube(f"bunny_ear_{side}", ep,
-                                                      [(0.115, 0.085), (0.142, 0.095), (0.162, 0.098), (0.168, 0.092), (0.128, 0.075)],
+                                                      [(0.12, 0.088), (0.148, 0.098), (0.168, 0.102), (0.172, 0.095), (0.132, 0.078)],
                                                       mat_body, segs=24, smooth_subdiv=5), f"ear_{side}"))
 
-    c_ivory = hex_to_rgba("#fbf4ee")
-    c_ivory_lo = hex_to_rgba("#ede0d6")
-    c_pink = hex_to_rgba("#ffb8cc")
-    c_blush = hex_to_rgba("#ff95b6")
+    c_ivory = hex_to_rgba("#f4eee3")
+    c_ivory_lo = hex_to_rgba("#e8dfd2")
+    c_pink = hex_to_rgba("#ebb5ba")
+    c_blush = hex_to_rgba("#f0a8b0")
 
     def bunny_color(v, n):
-        col = mix_rgba(c_ivory_lo, c_ivory, smoothstep(0.2, 1.7, v.z))
-        if abs(v.x) > 0.60 and v.z > 0.74 and v.z < 1.46 and v.y < -0.01:
-            ed = math.sqrt(((abs(v.x) - 0.76) / 0.108) ** 2 + ((v.z - 1.12) / 0.30) ** 2)
+        col = mix_rgba(c_ivory_lo, c_ivory, smoothstep(0.2, 1.75, v.z))
+        if abs(v.x) > 0.46 and v.z > 0.70 and v.z < 1.46 and v.y < -0.01:
+            ed = math.sqrt(((abs(v.x) - 0.62) / 0.105) ** 2 + ((v.z - 1.10) / 0.32) ** 2)
             col = mix_rgba(col, c_pink, (1.0 - smoothstep(0.35, 0.98, ed)) * (1.0 - smoothstep(-0.25, 0.15, n.y)) * 0.92)
-        col = _cheek_blush_mix(col, v, (0, 0, 1.36), 0.28, -0.35, 1.24, 0.108, 0.074, c_blush, 0.65)
-        return mul_rgb(col, 0.91 + 0.09 * smoothstep(0.0, 0.85, v.z))
+        col = _cheek_blush_mix(col, v, (0, 0, 1.36), 0.30, -0.37, 1.24, 0.115, 0.078, c_blush, 0.66)
+        return mul_rgb(col, 0.92 + 0.08 * smoothstep(0.0, 0.85, v.z))
 
     for obj, _ in plush_parts:
         paint_vcol_surface(obj, bunny_color)
 
     accs = []
     for side, sgn in [("L", -1.0), ("R", 1.0)]:
-        accs.extend(make_paw_pads(f"bunny_fpad_{side}", (sgn * 0.19, -0.268, 0.08), "#ffa6bf", f"leg_{side}"))
-    accs.append(make_uv_sphere("bunny_pad_r", (0.56, -0.215, 0.51), (0.045, 0.02, 0.040), mat_pad, segs=12, rings=8, bone_tag="arm_R_low"))
-    accs.append(make_uv_sphere("bunny_pad_l", (-0.56, -0.215, 0.51), (0.045, 0.02, 0.040), mat_pad, segs=12, rings=8, bone_tag="arm_L_low"))
-    accs.extend(make_bow("bunny_bow", (0.27, -0.17, 1.70), (0.35, 0.25, -0.45), mat_rib, mat_pearl, "prop_top"))
-    accs.append(make_star_clip("bunny_clip", (0.21, -0.33, 1.57), (0.25, 0.15, -0.32), mat_gold, "prop_top"))
-    accs.extend(make_doll_eye("bunny", "L", (-0.185, -0.398, 1.355), 0.108, "#634048", "#f7eee7"))
-    accs.extend(make_doll_eye("bunny", "R", (0.185, -0.398, 1.355), 0.108, "#634048", "#f7eee7"))
-    bunny_brows, bunny_brow_c = make_eyebrows("bunny", (-0.185, -0.398, 1.355), (0.185, -0.398, 1.355), 0.108, "#4f3238", 1.22)
+        accs.extend(make_paw_pads(f"bunny_fpad_{side}", (sgn * 0.19, -0.268, 0.08), "#ebb5ba", f"leg_{side}"))
+    accs.append(make_uv_sphere("bunny_pad_r", (0.57, -0.215, 0.51), (0.046, 0.02, 0.040), mat_pad, segs=12, rings=8, bone_tag="arm_R_low"))
+    accs.append(make_uv_sphere("bunny_pad_l", (-0.57, -0.215, 0.51), (0.046, 0.02, 0.040), mat_pad, segs=12, rings=8, bone_tag="arm_L_low"))
+    # Oversized pastel pink satin pearl-center bow + chunky gold 5-pt star barrette clip!
+    bow_c = Vector((0.26, -0.15, 1.79))
+    bow_objs = make_bow("bunny_bow", tuple(bow_c), (0.24, 0.28, -0.34), mat_rib, mat_pearl, "prop_top")
+    for o in bow_objs:
+        o.location = bow_c + (Vector(o.location) - bow_c) * 1.88
+        o.scale = (1.88, 1.88, 1.88)
+        apply_scale_rot(o)
+    accs.extend(bow_objs)
+    clip_c = Vector((0.23, -0.35, 1.59))
+    bstar = make_star_clip("bunny_clip", tuple(clip_c), (0.20, 0.12, -0.24), mat_gold, "prop_top")
+    bstar.scale = (1.42, 1.42, 1.42)
+    apply_scale_rot(bstar)
+    accs.append(bstar)
+    accs.append(make_rounded_capsule_tube(
+        "bunny_clip_bar",
+        [(0.18, -0.35, 1.57), (0.35, -0.29, 1.59)],
+        [0.020, 0.017], mat_gold, segs=8, smooth_subdiv=1, cap_rings=2, bone_tag="prop_top"
+    ))
+    # Amethyst-purple / plum-violet starry eyes + 2 delicate curled outer lashes!
+    accs.extend(make_doll_eye("bunny", "L", (-0.20, -0.42, 1.365), 0.142, "#43254c", "#f4eee3", lower_iris_hex="#8d589b", use_star=True, sclera=True, lashes=True))
+    accs.extend(make_doll_eye("bunny", "R", (0.20, -0.42, 1.365), 0.142, "#43254c", "#f4eee3", lower_iris_hex="#8d589b", use_star=True, sclera=True, lashes=True))
+    bunny_brows, bunny_brow_c = make_eyebrows("bunny", (-0.20, -0.42, 1.365), (0.20, -0.42, 1.365), 0.142, "#8a6d76", 1.18)
     accs.extend(bunny_brows)
-    accs.append(make_uv_sphere("bunny_nose", (0, -0.472, 1.26), (0.04, 0.03, 0.03), mat_nose, segs=12, rings=10, bone_tag="head"))
-    accs.extend(make_cheerful_mouth("bunny", (0, -0.468, 1.185), 0.086))
+    accs.extend(make_muzzle_puffs("bunny", (0, -0.47, 1.225), mat_cream_m, rx=0.092, ry=0.064, rz=0.064, sep=0.068))
+    accs.append(make_uv_sphere("bunny_nose", (0, -0.512, 1.265), (0.04, 0.028, 0.028), mat_nose, segs=12, rings=10, bone_tag="head"))
+    accs.extend(make_cheerful_mouth("bunny", (0, -0.506, 1.19), 0.090))
 
     spec = {
         "kind": "biped",
@@ -886,7 +1078,9 @@ def build_bunny():
         "chest": (0, 0.01, 0.84),
         "neck": (0, 0.01, 0.98),
         "head": (0, 0.0, 1.36),
-        "head_top": (0, 0.0, 1.80),
+        "head_top": (0, 0.0, 1.83),
+        "hat_socket": (0, 0.0, 1.80),
+        "glasses_socket": (0, -0.535, 1.365),
         "arm_L": arm_pts["L"],
         "arm_R": arm_pts["R"],
         "leg_L": ((-0.19, -0.02, 0.30), (-0.19, -0.05, 0.02)),
@@ -895,59 +1089,61 @@ def build_bunny():
         "ear_R": ear_pts["R"],
         "prop_top": ((0.25, -0.15, 1.65), (0.29, -0.19, 1.86)),
         "tail": [(0, 0.30, 0.32), (0, 0.48, 0.36)],
-        "eye_L": (-0.185, -0.398, 1.355),
-        "eye_R": (0.185, -0.398, 1.355),
+        "eye_L": (-0.20, -0.42, 1.365),
+        "eye_R": (0.20, -0.42, 1.365),
         "brow_L": bunny_brow_c["L"],
         "brow_R": bunny_brow_c["R"],
-        "mouth": (0, -0.468, 1.185),
+        "mouth": (0, -0.506, 1.19),
     }
     return plush_parts, accs, spec
 
 
 def build_panda():
-    mat_body = make_plush_mat("panda_fur", use_vcol=True, roughness=0.82, sheen=0.84, sheen_tint_hex="#ffffff")
-    mat_leaf = make_plush_mat("panda_leaf", "#42c76b", roughness=0.45, sheen=0.4, coat=0.28)
-    mat_stem = make_plush_mat("panda_stem", "#2e9650", roughness=0.55, sheen=0.2)
-    mat_dark = make_glossy_mat("panda_dark", "#1a1718", roughness=0.16, coat=0.9)
-    mat_pad = make_plush_mat("panda_pad_m", "#ff9cb4", roughness=0.56, sheen=0.4)
+    mat_body = make_plush_mat("panda_fur", use_vcol=True, roughness=0.88, sheen=0.90, sheen_tint_hex="#ffffff")
+    mat_cream_m = make_plush_mat("panda_cream_m", "#f1f0ec", roughness=0.88, sheen=0.88)
+    mat_leaf = make_plush_mat("panda_leaf", "#8dd638", roughness=0.40, sheen=0.4, coat=0.35)
+    mat_stem = make_plush_mat("panda_stem", "#7dc930", roughness=0.45, sheen=0.25, coat=0.28)
+    mat_dark = make_glossy_mat("panda_dark", "#262525", roughness=0.14, coat=0.9)
+    mat_pad = make_plush_mat("panda_pad_m", "#4a4947", roughness=0.60, sheen=0.35)
 
-    torso = make_smooth_pear_torso("panda_torso", (0, 0.02, 0.60), 0.45, 0.40, 0.48, mat_body, subsurf=1)
-    head = make_smooth_mochi_head("panda_head", (0, 0.0, 1.38), 0.52, 0.46, 0.45, mat_body, subsurf=2)
+    torso = make_smooth_pear_torso("panda_torso", (0, 0.02, 0.58), 0.46, 0.40, 0.48, mat_body, subsurf=1)
+    head = make_smooth_mochi_head("panda_head", (0, 0.0, 1.38), 0.55, 0.48, 0.47, mat_body, subsurf=2)
     tail_ball = make_uv_sphere("panda_tail", (0, 0.38, 0.33), (0.145, 0.14, 0.14), mat_body, segs=18, rings=14)
 
     plush_parts = [(torso, "torso"), (head, "head"), (tail_ball, "tail")]
     arm_pts, ear_pts = {}, {}
     for side, sgn in [("L", -1.0), ("R", 1.0)]:
-        ap = [(sgn * 0.24, -0.01, 0.85), (sgn * 0.50, -0.06, 0.72), (sgn * 0.64, -0.10, 0.55)]
+        ap = [(sgn * 0.25, -0.01, 0.85), (sgn * 0.50, -0.06, 0.72), (sgn * 0.64, -0.10, 0.55)]
         arm_pts[side] = ap
-        plush_parts.append((make_rounded_capsule_tube(f"panda_arm_{side}", ap, [0.160, 0.140, 0.130], mat_body, segs=22), f"arm_{side}"))
+        plush_parts.append((make_rounded_capsule_tube(f"panda_arm_{side}", ap, [0.162, 0.142, 0.132], mat_body, segs=22), f"arm_{side}"))
         plush_parts.append((make_rounded_capsule_tube(f"panda_leg_{side}",
                                                       [(sgn * 0.21, -0.01, 0.34), (sgn * 0.22, -0.05, 0.13)],
                                                       [0.158, 0.146], mat_body, segs=20), f"leg_{side}"))
         plush_parts.append((make_uv_sphere(f"panda_foot_{side}", (sgn * 0.22, -0.11, 0.11), (0.152, 0.20, 0.112), mat_body, segs=20, rings=14), f"leg_{side}"))
-        ear_pts[side] = [(sgn * 0.34, 0.03, 1.64), (sgn * 0.41, 0.03, 1.76), (sgn * 0.46, 0.03, 1.84)]
-        plush_parts.append((make_uv_sphere(f"panda_ear_{side}", (sgn * 0.39, 0.03, 1.74), (0.168, 0.118, 0.168), mat_body, segs=22, rings=16), f"ear_{side}"))
+        ear_pts[side] = [(sgn * 0.36, 0.03, 1.66), (sgn * 0.44, 0.03, 1.78), (sgn * 0.49, 0.03, 1.86)]
+        plush_parts.append((make_uv_sphere(f"panda_ear_{side}", (sgn * 0.42, 0.03, 1.76), (0.175, 0.122, 0.175), mat_body, segs=22, rings=16), f"ear_{side}"))
 
-    c_white = hex_to_rgba("#faf5f0")
-    c_black = hex_to_rgba("#302d30")
-    c_blush = hex_to_rgba("#ff96b6")
+    c_white = hex_to_rgba("#f1f0ec")
+    c_black = hex_to_rgba("#353433")
+    c_blush = hex_to_rgba("#ebb5b5")
 
     def panda_color_part(v, n, ptag):
         if ptag in ("arm_L", "arm_R", "leg_L", "leg_R", "ear_L", "ear_R", "tail"):
             return mul_rgb(c_black, 0.94 + 0.06 * smoothstep(0.0, 1.2, v.z))
         col = c_white
         if ptag == "torso":
-            col = mix_rgba(col, c_black, smoothstep(0.75, 0.785, v.z))
+            # Full charcoal shoulder yoke + lower hip "pants"
+            col = mix_rgba(col, c_black, smoothstep(0.75, 0.79, v.z))
+            col = mix_rgba(col, c_black, 1.0 - smoothstep(0.28, 0.33, v.z))
         else:
-            # Crisp tilted oval charcoal eye patches on subsurf-2 head!
-            if v.y < -0.20 and v.z > 1.24 and v.z < 1.56:
-                ex = abs(v.x) - 0.195
-                ez = v.z - 1.385
-                rx = ex * 0.94 - ez * 0.34
-                rz = ex * 0.34 + ez * 0.94
-                pd = math.sqrt((rx / 0.144) ** 2 + (rz / 0.118) ** 2)
-                col = mix_rgba(col, c_black, 1.0 - smoothstep(0.86, 0.96, pd))
-            col = _cheek_blush_mix(col, v, (0, 0, 1.38), 0.31, -0.35, 1.24, 0.098, 0.068, c_blush, 0.65)
+            if v.y < -0.18 and v.z > 1.21 and v.z < 1.61:
+                ex = abs(v.x) - 0.21
+                ez = v.z - 1.38
+                rx = ex * 0.91 - ez * 0.41
+                rz = ex * 0.41 + ez * 0.91
+                pd = math.sqrt((rx / 0.195) ** 2 + (rz / 0.162) ** 2)
+                col = mix_rgba(col, c_black, 1.0 - smoothstep(0.84, 0.96, pd))
+            col = _cheek_blush_mix(col, v, (0, 0, 1.38), 0.33, -0.37, 1.24, 0.105, 0.072, c_blush, 0.65)
         return mul_rgb(col, 0.94 + 0.06 * smoothstep(0.0, 0.9, v.z))
 
     for obj, ptag in plush_parts:
@@ -955,121 +1151,151 @@ def build_panda():
 
     accs = []
     for side, sgn in [("L", -1.0), ("R", 1.0)]:
-        accs.extend(make_paw_pads(f"panda_fpad_{side}", (sgn * 0.22, -0.275, 0.085), "#ff9cb4", f"leg_{side}"))
+        accs.extend(make_paw_pads(f"panda_fpad_{side}", (sgn * 0.22, -0.275, 0.085), "#4a4947", f"leg_{side}"))
     accs.append(make_uv_sphere("panda_pad_l", (-0.66, -0.225, 0.55), (0.052, 0.022, 0.046), mat_pad, segs=12, rings=8, bone_tag="arm_L_low"))
     accs.append(make_uv_sphere("panda_pad_r", (0.66, -0.225, 0.55), (0.052, 0.022, 0.046), mat_pad, segs=12, rings=8, bone_tag="arm_R_low"))
-    # Cream-white ^_^ happy arcs centered cleanly inside the dark eye patches!
-    accs.extend(make_doll_eye("panda", "L", (-0.19, -0.415, 1.39), 0.102, "#2c1e3b", "#302d30", happy_hex="#fff5ee", happy_z_off=-0.012))
-    accs.extend(make_doll_eye("panda", "R", (0.19, -0.415, 1.39), 0.102, "#2c1e3b", "#302d30", happy_hex="#fff5ee", happy_z_off=-0.012))
-    panda_brows, panda_brow_c = make_eyebrows("panda", (-0.19, -0.415, 1.39), (0.19, -0.415, 1.39), 0.102, "#2c262a", 1.34)
+    accs.extend(make_doll_eye("panda", "L", (-0.20, -0.435, 1.395), 0.128, "#1b181a", "#353433", happy_hex="#fff5ee", happy_z_off=-0.012, use_star=True, sclera=True))
+    accs.extend(make_doll_eye("panda", "R", (0.20, -0.435, 1.395), 0.128, "#1b181a", "#353433", happy_hex="#fff5ee", happy_z_off=-0.012, use_star=True, sclera=True))
+    panda_brows, panda_brow_c = make_eyebrows("panda", (-0.20, -0.435, 1.395), (0.20, -0.435, 1.395), 0.128, "#454242", 1.24)
     accs.extend(panda_brows)
-    accs.append(make_uv_sphere("panda_nose", (0, -0.482, 1.285), (0.052, 0.036, 0.036), mat_dark, segs=14, rings=10, bone_tag="head"))
-    accs.extend(make_cheerful_mouth("panda", (0, -0.478, 1.205), 0.088))
-    accs.append(make_rounded_capsule_tube("panda_stem", [(0, 0, 1.80), (0.01, -0.02, 1.96), (0, -0.01, 2.08)],
-                                          [0.026, 0.022, 0.018], mat_stem, segs=10, smooth_subdiv=2, cap_rings=3, bone_tag="prop_top"))
+    accs.extend(make_muzzle_puffs("panda", (0, -0.475, 1.24), mat_cream_m, rx=0.095, ry=0.064, rz=0.064, sep=0.070))
+    accs.append(make_uv_sphere("panda_nose", (0, -0.52, 1.285), (0.054, 0.036, 0.036), mat_dark, segs=14, rings=10, bone_tag="head"))
+    accs.extend(make_cheerful_mouth("panda", (0, -0.512, 1.205), 0.092))
+    # Bright lime-green segmented bamboo sprout with bolder stem, rings & upturned leaves!
+    accs.append(make_rounded_capsule_tube("panda_stem", [(0, 0, 1.83), (0.01, -0.02, 2.02), (0, -0.01, 2.20)],
+                                          [0.042, 0.038, 0.032], mat_stem, segs=12, smooth_subdiv=2, cap_rings=3, bone_tag="prop_top"))
+    for nz in (1.94, 2.08):
+        ring_pts = [(math.cos(a) * 0.048, math.sin(a) * 0.048 - 0.01, nz) for a in [2 * math.pi * i / 12 for i in range(13)]]
+        accs.append(make_rounded_capsule_tube(f"panda_node_{int(nz*100)}", ring_pts, [0.014] * 13, mat_stem, segs=6, smooth_subdiv=1, cap_rings=0, closed=True, bone_tag="prop_top"))
     for side, sgn in [("L", -1.0), ("R", 1.0)]:
-        accs.append(make_uv_sphere(f"panda_leaf_{side}", (sgn * 0.115, -0.02, 2.04),
-                                   (0.12, 0.036, 0.055), mat_leaf, segs=16, rings=10,
-                                   rot=(0.15, -sgn * 0.42, 0), bone_tag="prop_top"))
+        accs.append(make_uv_sphere(f"panda_leaf_{side}", (sgn * 0.135, -0.02, 2.13),
+                                   (0.148, 0.038, 0.064), mat_leaf, segs=16, rings=10,
+                                   rot=(0.15, -sgn * 0.68, 0), bone_tag="prop_top"))
 
     spec = {
         "kind": "biped",
         "hips": (0, 0.02, 0.36),
-        "spine": (0, 0.02, 0.60),
-        "chest": (0, 0.01, 0.86),
-        "neck": (0, 0.01, 1.00),
+        "spine": (0, 0.02, 0.58),
+        "chest": (0, 0.01, 0.85),
+        "neck": (0, 0.01, 0.99),
         "head": (0, 0.0, 1.38),
-        "head_top": (0, 0.0, 1.82),
+        "head_top": (0, 0.0, 1.85),
+        "hat_socket": (0, 0.0, 1.82),
+        "glasses_socket": (0, -0.535, 1.395),
         "arm_L": arm_pts["L"],
         "arm_R": arm_pts["R"],
         "leg_L": ((-0.21, -0.02, 0.30), (-0.22, -0.05, 0.02)),
         "leg_R": ((0.21, -0.02, 0.30), (0.22, -0.05, 0.02)),
         "ear_L": ear_pts["L"],
         "ear_R": ear_pts["R"],
-        "prop_top": ((0, 0, 1.80), (0, -0.01, 2.12)),
+        "prop_top": ((0, 0, 1.82), (0, -0.01, 2.20)),
         "tail": [(0, 0.32, 0.32), (0, 0.48, 0.35)],
-        "eye_L": (-0.19, -0.415, 1.39),
-        "eye_R": (0.19, -0.415, 1.39),
+        "eye_L": (-0.20, -0.435, 1.395),
+        "eye_R": (0.20, -0.435, 1.395),
         "brow_L": panda_brow_c["L"],
         "brow_R": panda_brow_c["R"],
-        "mouth": (0, -0.478, 1.205),
+        "mouth": (0, -0.512, 1.205),
     }
     return plush_parts, accs, spec
 
 
 def build_penguin():
-    mat_body = make_plush_mat("peng_fur", use_vcol=True, roughness=0.78, sheen=0.80, sheen_tint_hex="#dceeff")
-    mat_orange = make_glossy_mat("peng_orange", "#ff9824", roughness=0.22, coat=0.65)
-    mat_beanie = make_plush_mat("peng_beanie", "#ff8eb3", roughness=0.84, sheen=0.88, sheen_tint_hex="#ffdbe8")
-    mat_cuff = make_plush_mat("peng_cuff", "#fff5f8", roughness=0.86, sheen=0.92)
-    mat_scarf = make_plush_mat("peng_scarf", "#64d2ff", roughness=0.76, sheen=0.8)
+    # Pastel powder-blue flocked chick + crimson ribbed knit beanie + red/cream striped scarf!
+    mat_body = make_plush_mat("peng_fur", use_vcol=True, roughness=0.85, sheen=0.88, sheen_tint_hex="#e6f4ff")
+    mat_orange = make_glossy_mat("peng_orange", "#ef9b39", roughness=0.35, coat=0.45)
+    mat_beanie = make_plush_mat("peng_beanie", "#cb3f3d", roughness=0.90, sheen=0.82, sheen_tint_hex="#ffccd0")
+    mat_cream_yarn = make_plush_mat("peng_cream_yarn", "#e3d3b8", roughness=0.90, sheen=0.84)
+    mat_pom = make_plush_mat("peng_pom", "#f2f0ee", roughness=0.92, sheen=0.92)
 
-    torso = make_smooth_pear_torso("peng_torso", (0, 0.02, 0.62), 0.48, 0.44, 0.56, mat_body, subsurf=1)
-    head = make_smooth_mochi_head("peng_head", (0, 0.0, 1.30), 0.47, 0.44, 0.42, mat_body, subsurf=2)
+    torso = make_smooth_pear_torso("peng_torso", (0, 0.02, 0.62), 0.49, 0.44, 0.56, mat_body, subsurf=1)
+    head = make_smooth_mochi_head("peng_head", (0, 0.0, 1.30), 0.50, 0.46, 0.45, mat_body, subsurf=2)
 
     plush_parts = [(torso, "torso"), (head, "head")]
     arm_pts = {}
     for side, sgn in [("L", -1.0), ("R", 1.0)]:
-        # Deep-socket smooth flippers buried inside upper torso at |x|=0.25!
-        ap = [(sgn * 0.25, -0.01, 0.92), (sgn * 0.56, -0.04, 0.84), (sgn * 0.74, -0.05, 0.67)]
+        ap = [(sgn * 0.25, -0.01, 0.92), (sgn * 0.57, -0.04, 0.84), (sgn * 0.76, -0.05, 0.69)]
         arm_pts[side] = ap
-        plush_parts.append((make_rounded_capsule_tube(f"peng_flip_{side}", ap, [(0.145, 0.088), (0.140, 0.078), (0.088, 0.050)], mat_body, segs=22), f"arm_{side}"))
+        plush_parts.append((make_rounded_capsule_tube(f"peng_flip_{side}", ap, [(0.148, 0.090), (0.142, 0.080), (0.090, 0.052)], mat_body, segs=22), f"arm_{side}"))
 
-    c_blue = hex_to_rgba("#526b8c")
-    c_blue_hi = hex_to_rgba("#6c88ad")
-    c_white = hex_to_rgba("#f8fbff")
-    c_blush = hex_to_rgba("#ff99b8")
+    c_blue = hex_to_rgba("#7db0d8")
+    c_blue_hi = hex_to_rgba("#99c6e8")
+    c_white = hex_to_rgba("#f2f3f5")
+    c_blush = hex_to_rgba("#efb3b9")
 
     def peng_color(v, n, ptag):
-        col = mix_rgba(c_blue, c_blue_hi, smoothstep(0.25, 1.7, v.z))
+        col = mix_rgba(c_blue, c_blue_hi, smoothstep(0.25, 1.75, v.z))
         if ptag == "torso" and v.y < -0.08:
-            bd = math.sqrt((v.x / 0.35) ** 2 + ((v.z - 0.56) / 0.44) ** 2)
-            col = mix_rgba(col, c_white, 1.0 - smoothstep(0.88, 0.98, bd))
+            bd = math.sqrt((v.x / 0.36) ** 2 + ((v.z - 0.56) / 0.44) ** 2)
+            col = mix_rgba(col, c_white, 1.0 - smoothstep(0.86, 0.98, bd))
         elif ptag == "head" and v.y < -0.08:
-            fl = math.sqrt(((v.x + 0.145) / 0.215) ** 2 + ((v.z - 1.29) / 0.215) ** 2)
-            fr = math.sqrt(((v.x - 0.145) / 0.215) ** 2 + ((v.z - 1.29) / 0.215) ** 2)
-            fm = math.sqrt((v.x / 0.28) ** 2 + ((v.z - 1.15) / 0.20) ** 2)
+            # Snowy heart-shaped twin-arch facial mask with powder-blue widow's peak!
+            fl = math.sqrt(((v.x + 0.16) / 0.23) ** 2 + ((v.z - 1.30) / 0.23) ** 2)
+            fr = math.sqrt(((v.x - 0.16) / 0.23) ** 2 + ((v.z - 1.30) / 0.23) ** 2)
+            fm = math.sqrt((v.x / 0.30) ** 2 + ((v.z - 1.15) / 0.21) ** 2)
             w_mask = max(
                 1.0 - smoothstep(0.88, 0.98, fl),
                 1.0 - smoothstep(0.88, 0.98, fr),
                 1.0 - smoothstep(0.88, 0.98, fm),
             )
             col = mix_rgba(col, c_white, w_mask)
-            col = _cheek_blush_mix(col, v, (0, 0, 1.30), 0.27, -0.31, 1.20, 0.092, 0.064, c_blush, 0.65)
-        return mul_rgb(col, 0.91 + 0.09 * smoothstep(0.0, 0.9, v.z))
+            col = _cheek_blush_mix(col, v, (0, 0, 1.30), 0.29, -0.34, 1.20, 0.098, 0.068, c_blush, 0.65)
+        return mul_rgb(col, 0.92 + 0.08 * smoothstep(0.0, 0.9, v.z))
 
     for obj, ptag in plush_parts:
         paint_vcol_surface(obj, lambda v, n, _t=ptag: peng_color(v, n, _t))
 
     accs = []
+    # Flat 3-lobed golden-orange webbed feet
     for side, sgn in [("L", -1.0), ("R", 1.0)]:
-        accs.append(make_uv_sphere(f"peng_foot_{side}", (sgn * 0.20, -0.14, 0.10),
-                                   (0.165, 0.24, 0.11), mat_orange, segs=22, rings=16,
+        accs.append(make_uv_sphere(f"peng_foot_{side}", (sgn * 0.21, -0.14, 0.10),
+                                   (0.17, 0.25, 0.105), mat_orange, segs=22, rings=16,
                                    rot=(0, 0, sgn * 0.18), bone_tag=f"leg_{side}"))
-    scarf_pts = [(math.cos(a) * 0.39, math.sin(a) * 0.36 + 0.01, 1.02) for a in [2 * math.pi * i / 26 for i in range(27)]]
-    accs.append(make_rounded_capsule_tube("peng_scarf", scarf_pts, [0.066] * 27, mat_scarf, segs=12, smooth_subdiv=1, cap_rings=0, closed=True, bone_tag="chest"))
-    accs.append(make_rounded_capsule_tube("peng_scarf_tail", [(-0.20, -0.35, 0.99), (-0.25, -0.42, 0.82), (-0.28, -0.44, 0.69)],
-                                          [0.062, 0.056, 0.050], mat_scarf, segs=12, smooth_subdiv=2, cap_rings=3, bone_tag="chest"))
-    accs.extend(make_doll_eye("peng", "L", (-0.17, -0.405, 1.31), 0.095, "#1e4b94", "#f8fbff"))
-    accs.extend(make_doll_eye("peng", "R", (0.17, -0.405, 1.31), 0.095, "#1e4b94", "#f8fbff"))
-    peng_brows, peng_brow_c = make_eyebrows("peng", (-0.17, -0.405, 1.31), (0.17, -0.405, 1.31), 0.095, "#1a2840", 1.06)
+    # Bold crimson-red & warm oatmeal-cream striped knit scarf (properly oriented vertical rings!)
+    scarf_pts = [(math.cos(a) * 0.41, math.sin(a) * 0.38 + 0.01, 1.02) for a in [2 * math.pi * i / 32 for i in range(33)]]
+    accs.append(make_rounded_capsule_tube("peng_scarf", scarf_pts, [0.074] * 33, mat_beanie, segs=14, smooth_subdiv=1, cap_rings=0, closed=True, bone_tag="chest"))
+    for si in range(12):
+        a = 2.0 * math.pi * si / 12.0
+        cx, cy = math.cos(a) * 0.41, math.sin(a) * 0.38 + 0.01
+        nx, ny = math.cos(a) / 0.41, math.sin(a) / 0.38
+        nl = math.sqrt(nx * nx + ny * ny)
+        nx, ny = nx / nl, ny / nl
+        s_ring = [(cx + nx * math.cos(t) * 0.076, cy + ny * math.cos(t) * 0.076, 1.02 + math.sin(t) * 0.076)
+                  for t in [2 * math.pi * j / 12 for j in range(13)]]
+        accs.append(make_rounded_capsule_tube(f"peng_sstripe_{si}", s_ring, [0.022] * 13, mat_cream_yarn, segs=8, smooth_subdiv=1, cap_rings=0, closed=True, bone_tag="chest"))
+    # Proud solid overlapping hanging scarf tail alternating crimson & warm cream stripes!
+    for si in range(5):
+        sm = mat_beanie if si % 2 == 0 else mat_cream_yarn
+        accs.append(make_uv_sphere(f"peng_stail_{si}", (0.21, -0.455 - si * 0.010, 0.96 - si * 0.074),
+                                   (0.095, 0.056, 0.052), sm, segs=16, rings=10, bone_tag="chest"))
+
+    accs.extend(make_doll_eye("peng", "L", (-0.185, -0.43, 1.32), 0.122, "#1a1b1e", "#f2f3f5", use_star=True, sclera=True))
+    accs.extend(make_doll_eye("peng", "R", (0.185, -0.43, 1.32), 0.122, "#1a1b1e", "#f2f3f5", use_star=True, sclera=True))
+    peng_brows, peng_brow_c = make_eyebrows("peng", (-0.185, -0.43, 1.32), (0.185, -0.43, 1.32), 0.122, "#3a5570", 1.12)
     accs.extend(peng_brows)
-    accs.append(make_uv_sphere("peng_beak_up", (0, -0.47, 1.225), (0.105, 0.11, 0.056), mat_orange, segs=20, rings=14,
-                               sculpt_fn=lambda p: Vector((p.x * (1.0 - 0.38 * max(0, -p.y / 0.11)), p.y, p.z)),
+    accs.append(make_uv_sphere("peng_beak_up", (0, -0.49, 1.225), (0.105, 0.112, 0.056), mat_orange, segs=20, rings=14,
+                               sculpt_fn=lambda p: Vector((p.x * (1.0 - 0.38 * max(0, -p.y / 0.112)), p.y, p.z)),
                                bone_tag="head"))
-    accs.append(make_uv_sphere("peng_beak_low", (0, -0.458, 1.18), (0.085, 0.092, 0.044), mat_orange, segs=18, rings=12,
+    accs.append(make_uv_sphere("peng_beak_low", (0, -0.478, 1.18), (0.085, 0.094, 0.044), mat_orange, segs=18, rings=12,
                                bone_tag="jaw"))
     mat_beak_in = make_glossy_mat("peng_beak_in_m", "#9c2244", roughness=0.35, coat=0.25)
-    accs.append(make_uv_sphere("peng_beak_mouth", (0, -0.448, 1.192), (0.072, 0.068, 0.052), mat_beak_in, segs=16, rings=10,
+    accs.append(make_uv_sphere("peng_beak_mouth", (0, -0.468, 1.192), (0.072, 0.068, 0.052), mat_beak_in, segs=16, rings=10,
                                bone_tag="mouth_o"))
-    beanie_tilt = (0.12, -0.14, 0.0)
-    accs.append(make_uv_sphere("peng_beanie", (-0.04, 0.02, 1.62), (0.40, 0.38, 0.29), mat_beanie, segs=28, rings=18,
+
+    # Chunky ribbed crimson-red knit beanie tilted ~15° viewer-left + fluffy snowy pom-pom!
+    beanie_tilt = (0.10, -0.26, 0.0)
+    accs.append(make_uv_sphere("peng_beanie", (-0.06, 0.02, 1.68), (0.45, 0.41, 0.36), mat_beanie, segs=28, rings=18,
                                rot=beanie_tilt, bone_tag="prop_top"))
     rm = Euler(beanie_tilt, "XYZ").to_matrix()
-    cuff_pts = [Vector((-0.04, 0.02, 1.56)) + rm @ Vector((math.cos(2 * math.pi * i / 24) * 0.39, math.sin(2 * math.pi * i / 24) * 0.37, -0.02)) for i in range(25)]
-    accs.append(make_rounded_capsule_tube("peng_cuff", cuff_pts, [0.066] * 25, mat_cuff, segs=12, smooth_subdiv=1, cap_rings=0, closed=True, bone_tag="prop_top"))
-    pom_pos = Vector((-0.04, 0.02, 1.62)) + rm @ Vector((-0.06, 0.02, 0.33))
-    accs.append(make_uv_sphere("peng_pom", pom_pos, (0.135, 0.135, 0.13), mat_cuff, segs=20, rings=14, bone_tag="prop_top"))
+    cuff_pts = [Vector((-0.06, 0.02, 1.59)) + rm @ Vector((math.cos(2 * math.pi * i / 32) * 0.44, math.sin(2 * math.pi * i / 32) * 0.40, -0.02)) for i in range(33)]
+    accs.append(make_rounded_capsule_tube("peng_cuff", cuff_pts, [0.094] * 33, mat_beanie, segs=14, smooth_subdiv=1, cap_rings=0, closed=True, bone_tag="prop_top"))
+    # Ribbed vertical ridges on the thick folded crimson cuff
+    for ri in range(16):
+        ra = 2.0 * math.pi * ri / 16.0
+        rb = Vector((-0.06, 0.02, 1.59)) + rm @ Vector((math.cos(ra) * 0.495, math.sin(ra) * 0.455, -0.075))
+        rt = Vector((-0.06, 0.02, 1.59)) + rm @ Vector((math.cos(ra) * 0.495, math.sin(ra) * 0.455, 0.035))
+        accs.append(make_rounded_capsule_tube(f"peng_rib_{ri}", [rb, rt], [0.024, 0.024], mat_beanie, segs=8, smooth_subdiv=1, cap_rings=2, bone_tag="prop_top"))
+    pom_pos = Vector((-0.06, 0.02, 1.68)) + rm @ Vector((-0.09, 0.02, 0.39))
+    accs.append(make_uv_sphere("peng_pom", pom_pos, (0.180, 0.180, 0.172), mat_pom, segs=20, rings=14, bone_tag="prop_top"))
 
     spec = {
         "kind": "biped",
@@ -1078,107 +1304,120 @@ def build_penguin():
         "chest": (0, 0.01, 0.90),
         "neck": (0, 0.01, 1.04),
         "head": (0, 0.0, 1.30),
-        "head_top": (0, 0.0, 1.70),
+        "head_top": (0, 0.0, 1.74),
+        "hat_socket": (0, 0.0, 1.70),
+        "glasses_socket": (0, -0.525, 1.32),
         "arm_L": arm_pts["L"],
         "arm_R": arm_pts["R"],
-        "leg_L": ((-0.20, -0.08, 0.24), (-0.20, -0.14, 0.02)),
-        "leg_R": ((0.20, -0.08, 0.24), (0.20, -0.14, 0.02)),
-        "jaw": ((0, -0.37, 1.20), (0, -0.49, 1.16)),
-        "prop_top": ((-0.02, 0.01, 1.52), (-0.08, 0.02, 1.98)),
-        "eye_L": (-0.17, -0.405, 1.31),
-        "eye_R": (0.17, -0.405, 1.31),
+        "leg_L": ((-0.21, -0.08, 0.24), (-0.21, -0.14, 0.02)),
+        "leg_R": ((0.21, -0.08, 0.24), (0.21, -0.14, 0.02)),
+        "jaw": ((0, -0.39, 1.20), (0, -0.51, 1.16)),
+        "prop_top": ((-0.02, 0.01, 1.54), (-0.08, 0.02, 2.02)),
+        "eye_L": (-0.185, -0.43, 1.32),
+        "eye_R": (0.185, -0.43, 1.32),
         "brow_L": peng_brow_c["L"],
         "brow_R": peng_brow_c["R"],
-        "mouth": (0, -0.45, 1.18),
+        "mouth": (0, -0.47, 1.18),
     }
     return plush_parts, accs, spec
 
 
 def build_snake():
-    mat_body = make_plush_mat("snake_jade", use_vcol=True, roughness=0.46, sheen=0.45, sheen_tint_hex="#d4ffe8", coat=0.35)
-    mat_pink = make_plush_mat("snake_pink", "#ff8eb4", roughness=0.45, sheen=0.55)
-    mat_tongue = make_glossy_mat("snake_tongue", "#ff4f7f", roughness=0.22, coat=0.75)
-    mat_gold = make_metal_mat("snake_gold", "#ffd24d")
-    mat_pearl = make_glossy_mat("snake_pearl", "#fffef2", roughness=0.1, coat=1.0)
-    mat_dark = make_glossy_mat("snake_dark", "#1f3324", roughness=0.26, coat=0.4)
+    # Glossy pearlescent porcelain-vinyl pastel mint-jade serpent + butter-cream belly scutes!
+    mat_body = make_plush_mat("snake_jade", use_vcol=True, roughness=0.20, sheen=0.35, sheen_tint_hex="#e6fff2", coat=0.88)
+    mat_pink = make_plush_mat("snake_sakura", "#f9bdc8", roughness=0.36, sheen=0.55, coat=0.3)
+    mat_flower_c = make_plush_mat("snake_fcenter", "#e07a8e", roughness=0.38, sheen=0.45)
+    mat_tongue = make_glossy_mat("snake_tongue", "#ff5e8a", roughness=0.22, coat=0.75)
+    mat_gold = make_metal_mat("snake_gold", "#e5b84b", roughness=0.18, metallic=0.92)
+    mat_dark = make_glossy_mat("snake_dark", "#1f3324", roughness=0.24, coat=0.45)
 
-    n_pts = 48
+    mat_belly = make_plush_mat("snake_belly_m", "#efe7b3", roughness=0.22, sheen=0.25, coat=0.78)
+    n_pts = 56
     pts, rads = [], []
     for i in range(n_pts):
         t = i / (n_pts - 1)
-        if t < 0.72:
-            u = t / 0.72
-            ang = u * math.pi * 3.1 + 0.55
-            rad = 0.54 * (1.0 - u * 0.68)
-            pts.append((math.cos(ang) * rad, math.sin(ang) * rad + 0.04, 0.14 + u * 0.72))
-            rads.append(0.115 + 0.09 * math.sin(u * math.pi * 0.85))
+        if t < 0.68:
+            u = t / 0.68
+            ang = u * math.pi * 2.9 + 2.35
+            rad = 0.48 * (1.0 - u * 0.64)
+            pts.append((math.cos(ang) * rad, math.sin(ang) * rad + 0.04, 0.14 + u * 0.66))
+            rads.append(0.112 + 0.098 * math.sin(u * math.pi * 0.85))
         else:
-            u = (t - 0.72) / 0.28
-            x0 = math.cos(math.pi * 3.1 + 0.55) * (0.54 * 0.32)
-            y0 = math.sin(math.pi * 3.1 + 0.55) * (0.54 * 0.32) + 0.04
-            pts.append((x0 * (1.0 - u) + math.sin(u * math.pi) * 0.05, y0 * (1.0 - u) + math.sin(u * math.pi) * 0.07, 0.86 + u * 0.44))
-            rads.append(0.185 - u * 0.01)
+            u = (t - 0.68) / 0.32
+            x0 = math.cos(math.pi * 2.9 + 2.35) * (0.48 * 0.36)
+            y0 = math.sin(math.pi * 2.9 + 2.35) * (0.48 * 0.36) + 0.04
+            # Clean front-facing S-neck gently arched forward toward viewer (-Y)
+            pts.append((x0 * (1.0 - u) * (1.0 - u), y0 * (1.0 - u) - math.sin(u * math.pi) * 0.10, 0.80 + u * 0.50))
+            rads.append(0.194 - u * 0.012)
 
-    coil = make_rounded_capsule_tube("snake_coil", pts, rads, mat_body, segs=24, smooth_subdiv=1, cap_rings=5)
-    head = make_smooth_mochi_head("snake_head", (0, -0.02, 1.38), 0.51, 0.44, 0.41, mat_body, subsurf=1)
+    coil = make_rounded_capsule_tube("snake_coil", pts, rads, mat_body, segs=26, smooth_subdiv=1, cap_rings=5)
+    head = make_smooth_mochi_head("snake_head", (0, -0.02, 1.38), 0.54, 0.45, 0.42, mat_body, subsurf=2)
     plush_parts = [(coil, "snake"), (head, "head")]
 
-    c_jade = hex_to_rgba("#38a875")
-    c_jade_hi = hex_to_rgba("#6ce0a4")
-    c_belly = hex_to_rgba("#f5fae3")
-    c_blush = hex_to_rgba("#ff8fb4")
+    c_jade = hex_to_rgba("#6bb983")
+    c_jade_hi = hex_to_rgba("#a8d8ae")
+    c_belly = hex_to_rgba("#efe7b3")
+    c_blush = hex_to_rgba("#e89d96")
 
     def snake_color(v, n, ptag):
-        col = mix_rgba(c_jade, c_jade_hi, smoothstep(0.08, 1.55, v.z))
-        if ptag == "snake" and v.y < -0.14 and v.z > 0.44 and v.z < 1.24 and abs(v.x) < 0.175:
-            front = 1.0 - smoothstep(0.11, 0.17, abs(v.x))
-            fade_z = smoothstep(0.44, 0.54, v.z)
-            rib = 0.80 + 0.20 * math.sin(v.z * 52.0)
-            col = mix_rgba(col, mul_rgb(c_belly, rib), front * fade_z * 0.94)
+        col = mix_rgba(c_jade, c_jade_hi, smoothstep(0.08, 1.60, v.z))
+        c_groove = hex_to_rgba("#c9b87c")
+        if ptag == "snake" and v.y < -0.06 and v.z > 0.34 and v.z < 1.24 and abs(v.x) < 0.22:
+            # Smooth flush butter-cream ventral strip with subtle crisp horizontal scute lines!
+            front = (1.0 - smoothstep(0.11, 0.20, abs(v.x))) * smoothstep(-0.06, -0.16, v.y)
+            fade_z = smoothstep(0.34, 0.44, v.z)
+            wave = math.sin(v.z * 58.0)
+            groove = 1.0 - smoothstep(0.70, 0.96, abs(wave))
+            sc_col = mix_rgba(c_belly, c_groove, (1.0 - groove) * 0.45)
+            col = mix_rgba(col, sc_col, front * fade_z * 0.98)
         if ptag == "head":
-            if v.y < -0.10 and v.z > 1.08 and v.z < 1.25 and abs(v.x) < 0.32:
-                cd = math.sqrt((v.x / 0.28) ** 2 + ((v.z - 1.16) / 0.09) ** 2)
-                col = mix_rgba(col, c_belly, (1.0 - smoothstep(0.55, 1.0, cd)) * 0.78)
-            col = _cheek_blush_mix(col, v, (0, -0.02, 1.38), 0.30, -0.32, 1.26, 0.10, 0.07, c_blush, 0.65)
-        return mul_rgb(col, 0.91 + 0.09 * smoothstep(0.0, 0.8, v.z))
+            if v.y < -0.10 and v.z > 1.08 and v.z < 1.25 and abs(v.x) < 0.34:
+                cd = math.sqrt((v.x / 0.30) ** 2 + ((v.z - 1.16) / 0.095) ** 2)
+                col = mix_rgba(col, c_belly, (1.0 - smoothstep(0.55, 1.0, cd)) * 0.80)
+            col = _cheek_blush_mix(col, v, (0, -0.02, 1.38), 0.33, -0.35, 1.26, 0.11, 0.074, c_blush, 0.66)
+        return mul_rgb(col, 0.92 + 0.08 * smoothstep(0.0, 0.8, v.z))
 
     for obj, ptag in plush_parts:
         paint_vcol_surface(obj, lambda v, n, _t=ptag: snake_color(v, n, _t))
 
     accs = []
-    accs.extend(make_doll_eye("snake", "L", (-0.195, -0.38, 1.40), 0.116, "#2f6e3d", "#6ce0a4"))
-    accs.extend(make_doll_eye("snake", "R", (0.195, -0.38, 1.40), 0.116, "#2f6e3d", "#6ce0a4"))
-    snake_brows, snake_brow_c = make_eyebrows("snake", (-0.195, -0.38, 1.40), (0.195, -0.38, 1.40), 0.116, "#1d3826", 1.22)
+    # Large wide-set dark brown eyes with golden-amber lower iris crescent + 4-pt star catchlights!
+    accs.extend(make_doll_eye("snake", "L", (-0.215, -0.39, 1.40), 0.138, "#321c0d", "#a8d8ae", lower_iris_hex="#c78d24", use_star=True, sclera=True))
+    accs.extend(make_doll_eye("snake", "R", (0.215, -0.39, 1.40), 0.138, "#321c0d", "#a8d8ae", lower_iris_hex="#c78d24", use_star=True, sclera=True))
+    snake_brows, snake_brow_c = make_eyebrows("snake", (-0.215, -0.39, 1.40), (0.215, -0.39, 1.40), 0.138, "#3d6e4c", 1.18)
     accs.extend(snake_brows)
     for sgn in [-1, 1]:
-        accs.append(make_uv_sphere(f"snake_nostril_{sgn}", (sgn * 0.045, -0.455, 1.29), (0.015, 0.014, 0.014), mat_dark, segs=8, rings=6, bone_tag="head"))
-    accs.extend(make_cheerful_mouth("snake", (0, -0.458, 1.21), 0.102))
+        accs.append(make_uv_sphere(f"snake_nostril_{sgn}", (sgn * 0.048, -0.468, 1.29), (0.015, 0.014, 0.014), mat_dark, segs=8, rings=6, bone_tag="head"))
+    accs.extend(make_cheerful_mouth("snake", (0, -0.465, 1.21), 0.106))
 
-    # Tongue seated cleanly inside the lower open mouth opening (z=1.185, well below nostrils z=1.29!)
-    accs.append(make_rounded_capsule_tube("snake_tongue_stem", [(0, -0.43, 1.185), (0, -0.54, 1.170), (0, -0.63, 1.155)],
+    # Tongue stays cleanly tucked in idle/closed; exits lower mouth in happy/cheer/wave only!
+    accs.append(make_rounded_capsule_tube("snake_tongue_stem", [(0, -0.435, 1.185), (0, -0.545, 1.170), (0, -0.635, 1.155)],
                                           [0.024, 0.021, 0.017], mat_tongue, segs=10, smooth_subdiv=2, cap_rings=3, bone_tag="tongue"))
-    accs.append(make_rounded_capsule_tube("snake_tongue_fl", [(0, -0.61, 1.158), (-0.056, -0.71, 1.138)],
+    accs.append(make_rounded_capsule_tube("snake_tongue_fl", [(0, -0.615, 1.158), (-0.056, -0.715, 1.138)],
                                           [0.017, 0.010], mat_tongue, segs=10, smooth_subdiv=2, cap_rings=3, bone_tag="tongue"))
-    accs.append(make_rounded_capsule_tube("snake_tongue_fr", [(0, -0.61, 1.158), (0.056, -0.71, 1.138)],
+    accs.append(make_rounded_capsule_tube("snake_tongue_fr", [(0, -0.615, 1.158), (0.056, -0.715, 1.138)],
                                           [0.017, 0.010], mat_tongue, segs=10, smooth_subdiv=2, cap_rings=3, bone_tag="tongue"))
 
-    flower_c = Vector((-0.14, -0.17, 1.77))
+    # Larger 5-petal pale sakura blossom nestled snugly against shortened flared 5-prong gold crown!
+    flower_c = Vector((-0.11, -0.18, 1.80))
     for i in range(5):
         ang = 2.0 * math.pi * i / 5.0
         accs.append(make_uv_sphere(f"snake_petal_{i}",
-                                   (flower_c.x + math.cos(ang) * 0.088, flower_c.y - 0.02, flower_c.z + math.sin(ang) * 0.088),
-                                   (0.070, 0.032, 0.054), mat_pink, segs=12, rings=8, rot=(0.35, -ang, 0), bone_tag="prop_top"))
-    accs.append(make_uv_sphere("snake_fctr", flower_c + Vector((0, -0.04, 0)), (0.046, 0.032, 0.046), mat_gold, segs=12, rings=8, bone_tag="prop_top"))
-    crown_c = Vector((0.20, -0.04, 1.77))
-    crown_rm = Euler((0.12, 0.25, 0), "XYZ").to_matrix()
-    base_pts = [crown_c + crown_rm @ Vector((math.cos(a) * 0.14, math.sin(a) * 0.14, 0)) for a in [2 * math.pi * i / 18 for i in range(19)]]
-    accs.append(make_rounded_capsule_tube("snake_crown_band", base_pts, [0.035] * 19, mat_gold, segs=10, smooth_subdiv=1, cap_rings=0, closed=True, bone_tag="prop_top"))
+                                   (flower_c.x + math.cos(ang) * 0.118, flower_c.y - 0.02, flower_c.z + math.sin(ang) * 0.118),
+                                   (0.094, 0.038, 0.074), mat_pink, segs=14, rings=10, rot=(0.35, -ang, 0), bone_tag="prop_top"))
+    accs.append(make_uv_sphere("snake_fctr", flower_c + Vector((0, -0.048, 0)), (0.058, 0.036, 0.058), mat_flower_c, segs=12, rings=8, bone_tag="prop_top"))
+    accs.append(make_uv_sphere("snake_fgold", flower_c + Vector((0, -0.078, 0)), (0.026, 0.018, 0.026), mat_gold, segs=10, rings=8, bone_tag="prop_top"))
+
+    crown_c = Vector((0.18, -0.05, 1.77))
+    crown_rm = Euler((0.12, 0.36, 0), "XYZ").to_matrix()
+    base_pts = [crown_c + crown_rm @ Vector((math.cos(a) * 0.168, math.sin(a) * 0.168, 0)) for a in [2 * math.pi * i / 20 for i in range(21)]]
+    accs.append(make_rounded_capsule_tube("snake_crown_band", base_pts, [0.042] * 21, mat_gold, segs=10, smooth_subdiv=1, cap_rings=0, closed=True, bone_tag="prop_top"))
     for i in range(5):
         a = 2.0 * math.pi * i / 5.0
-        sp_b = crown_c + crown_rm @ Vector((math.cos(a) * 0.13, math.sin(a) * 0.13, 0.02))
-        sp_t = crown_c + crown_rm @ Vector((math.cos(a) * 0.15, math.sin(a) * 0.15, 0.175))
-        accs.append(make_rounded_capsule_tube(f"snake_sp_{i}", [sp_b, sp_t], [0.033, 0.015], mat_gold, segs=8, smooth_subdiv=2, cap_rings=2, bone_tag="prop_top"))
-        accs.append(make_uv_sphere(f"snake_ball_{i}", sp_t, (0.025, 0.025, 0.025), mat_pearl, segs=10, rings=8, bone_tag="prop_top"))
+        sp_b = crown_c + crown_rm @ Vector((math.cos(a) * 0.156, math.sin(a) * 0.156, 0.016))
+        sp_t = crown_c + crown_rm @ Vector((math.cos(a) * 0.182, math.sin(a) * 0.182, 0.118))
+        accs.append(make_rounded_capsule_tube(f"snake_sp_{i}", [sp_b, sp_t], [0.048, 0.018], mat_gold, segs=8, smooth_subdiv=2, cap_rings=2, bone_tag="prop_top"))
+        accs.append(make_uv_sphere(f"snake_ball_{i}", sp_t, (0.030, 0.030, 0.030), mat_gold, segs=10, rings=8, bone_tag="prop_top"))
 
     spec = {
         "kind": "snake",
@@ -1188,190 +1427,219 @@ def build_snake():
         "coil_4": (0, 0.01, 0.90),
         "neck": (0, 0.0, 1.12),
         "head": (0, -0.02, 1.38),
-        "head_top": (0, -0.02, 1.80),
+        "head_top": (0, -0.02, 1.82),
+        "hat_socket": (0, -0.02, 1.79),
+        "glasses_socket": (0, -0.51, 1.40),
         "prop_top": ((0.06, -0.08, 1.72), (0.06, -0.08, 1.98)),
-        "tongue": ((0, -0.43, 1.185), (0, -0.71, 1.138)),
-        "eye_L": (-0.195, -0.38, 1.40),
-        "eye_R": (0.195, -0.38, 1.40),
+        "tongue": ((0, -0.435, 1.185), (0, -0.715, 1.138)),
+        "eye_L": (-0.215, -0.39, 1.40),
+        "eye_R": (0.215, -0.39, 1.40),
         "brow_L": snake_brow_c["L"],
         "brow_R": snake_brow_c["R"],
-        "mouth": (0, -0.458, 1.21),
+        "mouth": (0, -0.465, 1.21),
     }
     return plush_parts, accs, spec
 
 
 def build_capybara():
-    mat_body = make_plush_mat("capy_fur", use_vcol=True, roughness=0.84, sheen=0.86, sheen_tint_hex="#f7dfc4")
-    mat_nose = make_glossy_mat("capy_nose", "#3d261c", roughness=0.34, coat=0.35)
-    mat_yuzu = make_glossy_mat("capy_yuzu", "#ffbb24", roughness=0.22, coat=0.72)
-    mat_leaf = make_plush_mat("capy_leaf", "#45c46a", roughness=0.46, sheen=0.4, coat=0.2)
-    mat_pad = make_plush_mat("capy_pad_m", "#d89c8a", roughness=0.60, sheen=0.38)
+    # Extra-fluffy sandy cinnamon-brown plush + dark cocoa muzzle/ears/paws + dimpled orange yuzu!
+    mat_body = make_plush_mat("capy_fur", use_vcol=True, roughness=0.90, sheen=0.94, sheen_tint_hex="#f7dfc4")
+    mat_nose = make_glossy_mat("capy_nose", "#5d483e", roughness=0.40, coat=0.22)
+    mat_yuzu = make_glossy_mat("capy_yuzu", "#f2a81d", roughness=0.22, coat=0.78)
+    mat_stem = make_plush_mat("capy_stem", "#578a28", roughness=0.52, sheen=0.25)
+    mat_leaf = make_plush_mat("capy_leaf", "#6eb635", roughness=0.40, sheen=0.35, coat=0.25)
+    mat_pad = make_plush_mat("capy_pad_m", "#785b47", roughness=0.65, sheen=0.35)
 
-    torso = make_smooth_pear_torso("capy_torso", (0, 0.02, 0.58), 0.48, 0.43, 0.47, mat_body, subsurf=1)
-    head = make_smooth_mochi_head("capy_head", (0, -0.02, 1.36), 0.53, 0.50, 0.43, mat_body, subsurf=1)
+    torso = make_smooth_pear_torso("capy_torso", (0, 0.02, 0.56), 0.52, 0.46, 0.47, mat_body, subsurf=1)
+    head = make_smooth_mochi_head("capy_head", (0, -0.02, 1.35), 0.58, 0.55, 0.42, mat_body, subsurf=2)
 
     plush_parts = [(torso, "torso"), (head, "head")]
     arm_pts, ear_pts = {}, {}
     for side, sgn in [("L", -1.0), ("R", 1.0)]:
-        ap = [(sgn * 0.25, -0.01, 0.80), (sgn * 0.50, -0.06, 0.69), (sgn * 0.64, -0.10, 0.54)]
+        ap = [(sgn * 0.25, -0.02, 0.78), (sgn * 0.48, -0.10, 0.66), (sgn * 0.58, -0.18, 0.52)]
         arm_pts[side] = ap
-        plush_parts.append((make_rounded_capsule_tube(f"capy_arm_{side}", ap, [0.150, 0.132, 0.122], mat_body, segs=22), f"arm_{side}"))
+        plush_parts.append((make_rounded_capsule_tube(f"capy_arm_{side}", ap, [0.155, 0.138, 0.126], mat_body, segs=22), f"arm_{side}"))
         plush_parts.append((make_rounded_capsule_tube(f"capy_leg_{side}",
-                                                      [(sgn * 0.22, -0.01, 0.34), (sgn * 0.23, -0.05, 0.13)],
-                                                      [0.156, 0.144], mat_body, segs=20), f"leg_{side}"))
-        plush_parts.append((make_uv_sphere(f"capy_foot_{side}", (sgn * 0.23, -0.11, 0.11), (0.152, 0.20, 0.112), mat_body, segs=20, rings=14), f"leg_{side}"))
-        ep = [(sgn * 0.34, 0.06, 1.62), (sgn * 0.42, 0.06, 1.72), (sgn * 0.46, 0.06, 1.78)]
+                                                      [(sgn * 0.24, -0.01, 0.34), (sgn * 0.25, -0.06, 0.13)],
+                                                      [0.160, 0.148], mat_body, segs=20), f"leg_{side}"))
+        plush_parts.append((make_uv_sphere(f"capy_foot_{side}", (sgn * 0.25, -0.12, 0.11), (0.156, 0.205, 0.112), mat_body, segs=20, rings=14), f"leg_{side}"))
+        ep = [(sgn * 0.36, 0.06, 1.64), (sgn * 0.44, 0.06, 1.74), (sgn * 0.48, 0.06, 1.80)]
         ear_pts[side] = ep
-        plush_parts.append((make_uv_sphere(f"capy_ear_{side}", (sgn * 0.40, 0.06, 1.70), (0.115, 0.088, 0.118), mat_body, segs=18, rings=14), f"ear_{side}"))
+        plush_parts.append((make_uv_sphere(f"capy_ear_{side}", (sgn * 0.42, 0.06, 1.72), (0.12, 0.092, 0.122), mat_body, segs=18, rings=14), f"ear_{side}"))
 
-    c_cocoa = hex_to_rgba("#9c6844")
-    c_cocoa_hi = hex_to_rgba("#c28c62")
-    c_belly = hex_to_rgba("#ebd4b8")
-    c_snout = hex_to_rgba("#7a4e32")
-    c_blush = hex_to_rgba("#ff96a8")
+    c_cocoa = hex_to_rgba("#b6865b")
+    c_cocoa_hi = hex_to_rgba("#cea278")
+    c_snout = hex_to_rgba("#785b47")
+    c_ear_dk = hex_to_rgba("#6e5240")
+    c_blush = hex_to_rgba("#dc867d")
 
-    def capy_color(v, n):
+    def capy_color(v, n, ptag):
         col = mix_rgba(c_cocoa, c_cocoa_hi, smoothstep(0.25, 1.75, v.z))
-        if v.y < -0.10 and v.z > 0.18 and v.z < 0.94:
-            bd = math.sqrt((v.x / 0.30) ** 2 + ((v.z - 0.54) / 0.34) ** 2)
-            col = mix_rgba(col, c_belly, 1.0 - smoothstep(0.75, 1.08, bd))
-        if v.y < -0.34 and v.z > 1.15 and v.z < 1.38:
-            sd = math.sqrt((v.x / 0.28) ** 2 + ((v.z - 1.25) / 0.12) ** 2)
-            col = mix_rgba(col, c_snout, (1.0 - smoothstep(0.65, 1.05, sd)) * 0.68)
-        col = _cheek_blush_mix(col, v, (0, -0.02, 1.36), 0.33, -0.38, 1.27, 0.11, 0.074, c_blush, 0.60)
-        return mul_rgb(col, 0.90 + 0.10 * smoothstep(0.0, 0.9, v.z))
+        if ptag in ("leg_L", "leg_R") and v.z < 0.22:
+            col = mix_rgba(col, c_snout, 1.0 - smoothstep(0.14, 0.22, v.z))
+        if ptag in ("arm_L", "arm_R") and abs(v.x) > 0.50 and v.z < 0.65:
+            col = mix_rgba(col, c_snout, smoothstep(0.50, 0.57, abs(v.x)))
+        if ptag in ("ear_L", "ear_R"):
+            col = mix_rgba(col, c_ear_dk, smoothstep(1.68, 1.80, v.z) * 0.78)
+            if v.y < 0.02:
+                col = mix_rgba(col, c_ear_dk, 0.55)
+        if ptag == "head":
+            if v.y < -0.30 and v.z > 1.12 and v.z < 1.42:
+                sd = math.sqrt((v.x / 0.34) ** 2 + ((v.z - 1.24) / 0.15) ** 2)
+                col = mix_rgba(col, c_snout, (1.0 - smoothstep(0.56, 1.04, sd)) * 0.82)
+            col = _cheek_blush_mix(col, v, (0, -0.02, 1.36), 0.35, -0.40, 1.27, 0.12, 0.08, c_blush, 0.65)
+        return mul_rgb(col, 0.91 + 0.09 * smoothstep(0.0, 0.9, v.z))
 
-    for obj, _ in plush_parts:
-        paint_vcol_surface(obj, capy_color)
+    for obj, ptag in plush_parts:
+        paint_vcol_surface(obj, lambda v, n, _t=ptag: capy_color(v, n, _t))
 
     accs = []
     for side, sgn in [("L", -1.0), ("R", 1.0)]:
-        accs.extend(make_paw_pads(f"capy_fpad_{side}", (sgn * 0.23, -0.275, 0.085), "#d89c8a", f"leg_{side}"))
-    accs.append(make_uv_sphere("capy_pad_l", (-0.66, -0.215, 0.54), (0.048, 0.022, 0.042), mat_pad, segs=12, rings=8, bone_tag="arm_L_low"))
-    accs.append(make_uv_sphere("capy_pad_r", (0.66, -0.215, 0.54), (0.048, 0.022, 0.042), mat_pad, segs=12, rings=8, bone_tag="arm_R_low"))
-    accs.extend(make_doll_eye("capy", "L", (-0.21, -0.435, 1.39), 0.098, "#3e2214", "#b8825a"))
-    accs.extend(make_doll_eye("capy", "R", (0.21, -0.435, 1.39), 0.098, "#3e2214", "#b8825a"))
-    capy_brows, capy_brow_c = make_eyebrows("capy", (-0.21, -0.435, 1.39), (0.21, -0.435, 1.39), 0.098, "#381e12", 1.24)
+        accs.extend(make_paw_pads(f"capy_fpad_{side}", (sgn * 0.25, -0.28, 0.085), "#6e5240", f"leg_{side}"))
+    accs.append(make_uv_sphere("capy_pad_l", (-0.60, -0.28, 0.52), (0.048, 0.022, 0.042), mat_pad, segs=12, rings=8, bone_tag="arm_L_low"))
+    accs.append(make_uv_sphere("capy_pad_r", (0.60, -0.28, 0.52), (0.048, 0.022, 0.042), mat_pad, segs=12, rings=8, bone_tag="arm_R_low"))
+    # Blissful zen ^ ^ happy arches in idle (plus glossy dark espresso eyes for shock/panic/focus!)
+    accs.extend(make_doll_eye("capy", "L", (-0.22, -0.46, 1.40), 0.112, "#2c1f1a", "#c29268", happy_hex="#2c1f1a", use_star=False, sclera=False))
+    accs.extend(make_doll_eye("capy", "R", (0.22, -0.46, 1.40), 0.112, "#2c1f1a", "#c29268", happy_hex="#2c1f1a", use_star=False, sclera=False))
+    capy_brows, capy_brow_c = make_eyebrows("capy", (-0.22, -0.46, 1.40), (0.22, -0.46, 1.40), 0.112, "#6e4e3a", 1.24)
     accs.extend(capy_brows)
-    accs.append(make_uv_sphere("capy_nose", (0, -0.535, 1.295), (0.095, 0.056, 0.052), mat_nose, segs=18, rings=12, bone_tag="head"))
-    accs.extend(make_cheerful_mouth("capy", (0, -0.525, 1.21), 0.096))
-    # Signature golden yuzu orange + tiny leaf on top of head!
-    accs.append(make_uv_sphere("capy_yuzu", (0, -0.02, 1.88), (0.175, 0.175, 0.155), mat_yuzu, segs=22, rings=16, bone_tag="prop_top"))
-    accs.append(make_uv_sphere("capy_yuzu_leaf", (0.12, -0.04, 2.02), (0.11, 0.036, 0.052), mat_leaf, segs=14, rings=10, rot=(0.15, -0.42, 0.25), bone_tag="prop_top"))
+    # Broad boxier cocoa snout + dark vertical philtrum cleft
+    accs.append(make_uv_sphere("capy_snout_pad", (0, -0.52, 1.25), (0.20, 0.075, 0.12), mat_pad, segs=18, rings=12, bone_tag="head"))
+    accs.append(make_uv_sphere("capy_nose", (0, -0.585, 1.295), (0.118, 0.060, 0.056), mat_nose, segs=18, rings=12, bone_tag="head"))
+    accs.append(make_rounded_capsule_tube("capy_cleft", [(0, -0.59, 1.265), (0, -0.59, 1.215)], [0.012, 0.010], mat_nose, segs=6, smooth_subdiv=1, cap_rings=2, bone_tag="head"))
+    accs.extend(make_cheerful_mouth("capy", (0, -0.582, 1.204), 0.102))
+    # Larger plump glossy bright orange-gold yuzu + green stem + 1 veined leaf!
+    accs.append(make_uv_sphere("capy_yuzu", (0, -0.02, 1.93), (0.225, 0.225, 0.198), mat_yuzu, segs=24, rings=16, bone_tag="prop_top"))
+    accs.append(make_rounded_capsule_tube("capy_yuzu_stem", [(0, -0.02, 2.11), (0.01, -0.02, 2.19)], [0.024, 0.018], mat_stem, segs=8, smooth_subdiv=1, cap_rings=2, bone_tag="prop_top"))
+    accs.append(make_uv_sphere("capy_yuzu_leaf", (0.15, -0.04, 2.15), (0.148, 0.040, 0.064), mat_leaf, segs=16, rings=10, rot=(0.15, -0.45, 0.25), bone_tag="prop_top"))
 
     spec = {
         "kind": "biped",
         "hips": (0, 0.02, 0.35),
-        "spine": (0, 0.02, 0.58),
-        "chest": (0, 0.01, 0.84),
+        "spine": (0, 0.02, 0.57),
+        "chest": (0, 0.01, 0.83),
         "neck": (0, 0.0, 0.99),
         "head": (0, -0.02, 1.36),
-        "head_top": (0, -0.02, 1.79),
-        "hat_socket": (0, -0.02, 1.75),
-        "glasses_socket": (0, -0.52, 1.39),
+        "head_top": (0, -0.02, 1.81),
+        "hat_socket": (0, -0.02, 1.78),
+        "glasses_socket": (0, -0.59, 1.40),
         "arm_L": arm_pts["L"],
         "arm_R": arm_pts["R"],
-        "leg_L": ((-0.22, -0.02, 0.30), (-0.23, -0.05, 0.02)),
-        "leg_R": ((0.22, -0.02, 0.30), (0.23, -0.05, 0.02)),
+        "leg_L": ((-0.24, -0.02, 0.30), (-0.25, -0.06, 0.02)),
+        "leg_R": ((0.24, -0.02, 0.30), (0.25, -0.06, 0.02)),
         "ear_L": ear_pts["L"],
         "ear_R": ear_pts["R"],
-        "prop_top": ((0, -0.02, 1.76), (0, -0.02, 2.06)),
-        "eye_L": (-0.21, -0.435, 1.39),
-        "eye_R": (0.21, -0.435, 1.39),
+        "prop_top": ((0, -0.02, 1.78), (0, -0.02, 2.14)),
+        "eye_L": (-0.22, -0.46, 1.40),
+        "eye_R": (0.22, -0.46, 1.40),
         "brow_L": capy_brow_c["L"],
         "brow_R": capy_brow_c["R"],
-        "mouth": (0, -0.525, 1.21),
+        "mouth": (0, -0.582, 1.204),
     }
     return plush_parts, accs, spec
 
 
 def build_fox():
-    mat_body = make_plush_mat("fox_fur", use_vcol=True, roughness=0.79, sheen=0.88, sheen_tint_hex="#ffe6d1")
-    mat_ribbon = make_plush_mat("fox_ribbon", "#e63946", roughness=0.42, sheen=0.55, coat=0.28)
-    mat_gold = make_metal_mat("fox_gold", "#ffd252")
-    mat_dark = make_glossy_mat("fox_dark", "#241410", roughness=0.14, coat=0.9)
-    mat_pad = make_plush_mat("fox_pad_m", "#ff9cb4", roughness=0.56, sheen=0.4)
+    # Flocked velvet bell-bow red fox with pointed cheek tufts, giant dark-tipped ears & crimson satin bow!
+    mat_body = make_plush_mat("fox_fur", use_vcol=True, roughness=0.88, sheen=0.92, sheen_tint_hex="#ffe6d1")
+    mat_cream_m = make_plush_mat("fox_cream_m", "#f5efe4", roughness=0.88, sheen=0.90)
+    mat_ribbon = make_plush_mat("fox_crimson", "#c82528", roughness=0.34, sheen=0.45, coat=0.42)
+    mat_gold = make_metal_mat("fox_gold", "#e5bc4c", roughness=0.18, metallic=0.92)
+    mat_dark = make_glossy_mat("fox_dark", "#3a241c", roughness=0.14, coat=0.9)
+    mat_pad = make_plush_mat("fox_pad_m", "#4e382c", roughness=0.60, sheen=0.35)
 
-    torso = make_smooth_pear_torso("fox_torso", (0, 0.02, 0.60), 0.40, 0.36, 0.47, mat_body, subsurf=1)
-    head = make_smooth_mochi_head("fox_head", (0, 0.0, 1.38), 0.52, 0.46, 0.44, mat_body, subsurf=1)
+    torso = make_smooth_pear_torso("fox_torso", (0, 0.02, 0.58), 0.41, 0.37, 0.46, mat_body, subsurf=1)
+    head = make_smooth_mochi_head("fox_head", (0, 0.0, 1.38), 0.55, 0.47, 0.44, mat_body, subsurf=2)
 
     plush_parts = [(torso, "torso"), (head, "head")]
     arm_pts, ear_pts = {}, {}
     for side, sgn in [("L", -1.0), ("R", 1.0)]:
-        ap = [(sgn * 0.21, -0.01, 0.83), (sgn * 0.46, -0.06, 0.71), (sgn * 0.61, -0.10, 0.54)]
+        ap = [(sgn * 0.22, -0.01, 0.82), (sgn * 0.46, -0.06, 0.70), (sgn * 0.61, -0.10, 0.53)]
         arm_pts[side] = ap
-        plush_parts.append((make_rounded_capsule_tube(f"fox_arm_{side}", ap, [0.142, 0.124, 0.114], mat_body, segs=22), f"arm_{side}"))
+        plush_parts.append((make_rounded_capsule_tube(f"fox_arm_{side}", ap, [0.144, 0.126, 0.116], mat_body, segs=22), f"arm_{side}"))
         plush_parts.append((make_rounded_capsule_tube(f"fox_leg_{side}",
                                                       [(sgn * 0.19, -0.01, 0.34), (sgn * 0.20, -0.05, 0.13)],
-                                                      [0.144, 0.134], mat_body, segs=20), f"leg_{side}"))
-        plush_parts.append((make_uv_sphere(f"fox_foot_{side}", (sgn * 0.20, -0.11, 0.11), (0.138, 0.19, 0.108), mat_body, segs=20, rings=14), f"leg_{side}"))
-        # Tall expressive shrine fox ears!
-        ep = [(sgn * 0.26, 0.02, 1.62), (sgn * 0.38, 0.01, 1.92), (sgn * 0.48, 0.0, 2.16)]
+                                                      [0.146, 0.136], mat_body, segs=20), f"leg_{side}"))
+        plush_parts.append((make_uv_sphere(f"fox_foot_{side}", (sgn * 0.20, -0.11, 0.11), (0.140, 0.195, 0.110), mat_body, segs=20, rings=14), f"leg_{side}"))
+        # Very large, tall pointed fox ears (nearly head-height!)
+        ep = [(sgn * 0.26, 0.02, 1.63), (sgn * 0.39, 0.01, 1.98), (sgn * 0.50, 0.0, 2.28)]
         ear_pts[side] = ep
-        plush_parts.append((make_rounded_capsule_tube(f"fox_ear_{side}", ep, [(0.168, 0.105), (0.118, 0.072), (0.036, 0.028)], mat_body, segs=20), f"ear_{side}"))
+        plush_parts.append((make_rounded_capsule_tube(f"fox_ear_{side}", ep, [(0.205, 0.122), (0.140, 0.084), (0.038, 0.028)], mat_body, segs=22), f"ear_{side}"))
 
-    # Big fluffy curved fox tail with bright cream tip!
-    t_pts = [(0.06, 0.24, 0.34), (0.34, 0.48, 0.48), (0.58, 0.52, 0.78), (0.50, 0.44, 1.12), (0.34, 0.38, 1.32)]
-    plush_parts.append((make_rounded_capsule_tube("fox_tail", t_pts, [0.145, 0.195, 0.225, 0.185, 0.105], mat_body, segs=22), "tail"))
+    t_pts = [(0.06, 0.24, 0.34), (0.36, 0.48, 0.48), (0.62, 0.52, 0.80), (0.52, 0.44, 1.16), (0.34, 0.38, 1.38)]
+    plush_parts.append((make_rounded_capsule_tube("fox_tail", t_pts, [0.150, 0.205, 0.238, 0.195, 0.108], mat_body, segs=24), "tail"))
 
-    c_orange = hex_to_rgba("#ec682a")
-    c_orange_hi = hex_to_rgba("#ff964c")
-    c_cream = hex_to_rgba("#fff6ea")
-    c_espresso = hex_to_rgba("#38201a")
-    c_blush = hex_to_rgba("#ff8ca8")
+    c_orange = hex_to_rgba("#d86e38")
+    c_orange_hi = hex_to_rgba("#e2814b")
+    c_cream = hex_to_rgba("#f5efe4")
+    c_espresso = hex_to_rgba("#4e382c")
+    c_ear_pink = hex_to_rgba("#e7b8b5")
+    c_blush = hex_to_rgba("#efa5a8")
 
     def fox_color(v, n, ptag):
         col = mix_rgba(c_orange, c_orange_hi, smoothstep(0.3, 1.85, v.z))
         if ptag == "torso" and v.y < -0.10 and v.z > 0.18 and v.z < 0.96:
-            bd = math.sqrt((v.x / 0.26) ** 2 + ((v.z - 0.55) / 0.35) ** 2)
+            bd = math.sqrt((v.x / 0.27) ** 2 + ((v.z - 0.54) / 0.35) ** 2)
             col = mix_rgba(col, c_cream, 1.0 - smoothstep(0.75, 1.08, bd))
-        if ptag == "head" and v.y < -0.12 and v.z > 1.06 and v.z < 1.35:
-            md = math.sqrt((v.x / 0.46) ** 2 + ((v.z - 1.20) / 0.16) ** 2)
-            col = mix_rgba(col, c_cream, 1.0 - smoothstep(0.68, 1.05, md))
-        if ptag in ("leg_L", "leg_R") and v.z < 0.21:
-            col = mix_rgba(col, c_espresso, 1.0 - smoothstep(0.14, 0.21, v.z))
+        if ptag == "head":
+            if v.y < -0.12 and v.z > 1.05 and v.z < 1.35:
+                md = math.sqrt((v.x / 0.48) ** 2 + ((v.z - 1.20) / 0.16) ** 2)
+                col = mix_rgba(col, c_cream, 1.0 - smoothstep(0.66, 1.05, md))
+            # Two small cream-white oval eyebrow dots!
+            if v.y < -0.24 and v.z > 1.52 and v.z < 1.66:
+                ed = math.sqrt(((abs(v.x) - 0.19) / 0.056) ** 2 + ((v.z - 1.585) / 0.042) ** 2)
+                col = mix_rgba(col, c_cream, 1.0 - smoothstep(0.55, 0.95, ed))
+            col = _cheek_blush_mix(col, v, (0, 0, 1.38), 0.34, -0.36, 1.25, 0.112, 0.074, c_blush, 0.62)
+        if ptag in ("leg_L", "leg_R") and v.z < 0.22:
+            col = mix_rgba(col, c_espresso, 1.0 - smoothstep(0.14, 0.22, v.z))
         if ptag in ("arm_L", "arm_R") and abs(v.x) > 0.52 and v.z < 0.68:
             col = mix_rgba(col, c_espresso, smoothstep(0.52, 0.59, abs(v.x)))
         if ptag in ("ear_L", "ear_R"):
-            if v.z > 1.98:
-                col = mix_rgba(col, c_espresso, smoothstep(1.98, 2.08, v.z))
+            if v.z > 2.04:
+                col = mix_rgba(col, c_espresso, smoothstep(2.04, 2.15, v.z))
             elif v.y < -0.02 and v.z > 1.72:
-                ed = math.sqrt(((abs(v.x) - 0.37) / 0.085) ** 2 + ((v.z - 1.88) / 0.14) ** 2)
-                col = mix_rgba(col, c_cream, (1.0 - smoothstep(0.45, 0.95, ed)) * (1.0 - smoothstep(-0.2, 0.15, n.y)))
+                ed = math.sqrt(((abs(v.x) - 0.38) / 0.090) ** 2 + ((v.z - 1.92) / 0.17) ** 2)
+                col = mix_rgba(col, c_ear_pink, (1.0 - smoothstep(0.45, 0.95, ed)) * (1.0 - smoothstep(-0.2, 0.15, n.y)))
         if ptag == "tail" and v.z > 1.02:
-            col = mix_rgba(col, c_cream, smoothstep(1.02, 1.16, v.z))
-        if ptag == "head":
-            col = _cheek_blush_mix(col, v, (0, 0, 1.38), 0.31, -0.35, 1.25, 0.105, 0.072, c_blush, 0.62)
+            col = mix_rgba(col, c_cream, smoothstep(1.02, 1.18, v.z))
         return mul_rgb(col, 0.90 + 0.10 * smoothstep(0.0, 0.9, v.z))
 
     for obj, ptag in plush_parts:
         paint_vcol_surface(obj, lambda v, n, _t=ptag: fox_color(v, n, _t))
 
     accs = []
-    collar_pts = [(math.cos(a) * 0.31, math.sin(a) * 0.28 + 0.01, 0.99) for a in [2 * math.pi * i / 26 for i in range(27)]]
-    accs.append(make_rounded_capsule_tube("fox_collar", collar_pts, [0.056] * 27, mat_ribbon, segs=12, smooth_subdiv=1, cap_rings=0, closed=True, bone_tag="chest"))
-    accs.append(make_uv_sphere("fox_bell", (0, -0.315, 0.93), (0.082, 0.082, 0.082), mat_gold, segs=18, rings=14, bone_tag="chest"))
+    # Distinct pointed lateral cheek fur tufts + fluffy cream inner ear tufts!
     for side, sgn in [("L", -1.0), ("R", 1.0)]:
-        accs.extend(make_paw_pads(f"fox_fpad_{side}", (sgn * 0.20, -0.27, 0.085), "#ff9cb4", f"leg_{side}"))
-    accs.append(make_uv_sphere("fox_pad_l", (-0.63, -0.21, 0.54), (0.048, 0.022, 0.042), mat_pad, segs=12, rings=8, bone_tag="arm_L_low"))
-    accs.append(make_uv_sphere("fox_pad_r", (0.63, -0.21, 0.54), (0.048, 0.022, 0.042), mat_pad, segs=12, rings=8, bone_tag="arm_R_low"))
-    accs.extend(make_doll_eye("fox", "L", (-0.195, -0.408, 1.385), 0.110, "#b86416", "#f28138"))
-    accs.extend(make_doll_eye("fox", "R", (0.195, -0.408, 1.385), 0.110, "#b86416", "#f28138"))
-    fox_brows, fox_brow_c = make_eyebrows("fox", (-0.195, -0.408, 1.385), (0.195, -0.408, 1.385), 0.110, "#381c14", 1.24)
+        accs.append(make_rounded_capsule_tube(
+            f"fox_cheektuft_{side}",
+            [(sgn * 0.43, -0.08, 1.25), (sgn * 0.67, -0.06, 1.20)],
+            [0.122, 0.030], mat_cream_m, segs=14, smooth_subdiv=2, cap_rings=3, bone_tag="head"
+        ))
+        accs.append(make_uv_sphere(f"fox_etuft_{side}", (sgn * 0.31, -0.07, 1.80), (0.052, 0.036, 0.046), mat_cream_m, segs=12, rings=8, bone_tag=f"ear_{side}_1"))
+        accs.extend(make_paw_pads(f"fox_fpad_{side}", (sgn * 0.20, -0.27, 0.085), "#4e382c", f"leg_{side}"))
+    # Signature crimson satin 2-loop bow collar + swallowtail ends + metallic gold jingle bell!
+    accs.extend(make_fox_bow_collar("fox", 0.98, 0.33, 0.29, mat_ribbon, mat_gold, bone_tag="chest"))
+    accs.append(make_uv_sphere("fox_pad_l", (-0.63, -0.21, 0.53), (0.048, 0.022, 0.042), mat_pad, segs=12, rings=8, bone_tag="arm_L_low"))
+    accs.append(make_uv_sphere("fox_pad_r", (0.63, -0.21, 0.53), (0.048, 0.022, 0.042), mat_pad, segs=12, rings=8, bone_tag="arm_R_low"))
+    # Clean round catchlights + golden-amber lower iris ring + white sclera rim (per portrait!)
+    accs.extend(make_doll_eye("fox", "L", (-0.21, -0.425, 1.39), 0.138, "#2b1810", "#e2814b", lower_iris_hex="#b36b24", use_star=False, sclera=True))
+    accs.extend(make_doll_eye("fox", "R", (0.21, -0.425, 1.39), 0.138, "#2b1810", "#e2814b", lower_iris_hex="#b36b24", use_star=False, sclera=True))
+    fox_brows, fox_brow_c = make_eyebrows("fox", (-0.21, -0.425, 1.39), (0.21, -0.425, 1.39), 0.138, "#8c4a26", 1.22)
     accs.extend(fox_brows)
-    accs.append(make_uv_sphere("fox_nose", (0, -0.49, 1.29), (0.056, 0.042, 0.040), mat_dark, segs=14, rings=10, bone_tag="head"))
-    accs.extend(make_cheerful_mouth("fox", (0, -0.484, 1.208), 0.094))
+    accs.extend(make_muzzle_puffs("fox", (0, -0.47, 1.24), mat_cream_m, rx=0.095, ry=0.066, rz=0.066, sep=0.072))
+    accs.append(make_uv_sphere("fox_nose", (0, -0.525, 1.285), (0.056, 0.042, 0.040), mat_dark, segs=14, rings=10, bone_tag="head"))
+    accs.extend(make_cheerful_mouth("fox", (0, -0.515, 1.205), 0.096))
 
     spec = {
         "kind": "biped",
         "hips": (0, 0.02, 0.36),
-        "spine": (0, 0.02, 0.60),
-        "chest": (0, 0.01, 0.86),
-        "neck": (0, 0.01, 1.00),
+        "spine": (0, 0.02, 0.58),
+        "chest": (0, 0.01, 0.85),
+        "neck": (0, 0.01, 0.99),
         "head": (0, 0.0, 1.38),
-        "head_top": (0, 0.0, 1.82),
-        "hat_socket": (0, 0.0, 1.79),
-        "glasses_socket": (0, -0.50, 1.385),
+        "head_top": (0, 0.0, 1.84),
+        "hat_socket": (0, 0.0, 1.81),
+        "glasses_socket": (0, -0.54, 1.39),
         "arm_L": arm_pts["L"],
         "arm_R": arm_pts["R"],
         "leg_L": ((-0.19, -0.02, 0.30), (-0.20, -0.05, 0.02)),
@@ -1379,82 +1647,126 @@ def build_fox():
         "ear_L": ear_pts["L"],
         "ear_R": ear_pts["R"],
         "tail": t_pts,
-        "eye_L": (-0.195, -0.408, 1.385),
-        "eye_R": (0.195, -0.408, 1.385),
+        "eye_L": (-0.21, -0.425, 1.39),
+        "eye_R": (0.21, -0.425, 1.39),
         "brow_L": fox_brow_c["L"],
         "brow_R": fox_brow_c["R"],
-        "mouth": (0, -0.484, 1.208),
+        "mouth": (0, -0.515, 1.205),
     }
     return plush_parts, accs, spec
 
 
 def build_owl():
-    mat_body = make_plush_mat("owl_fur", use_vcol=True, roughness=0.82, sheen=0.88, sheen_tint_hex="#f3e8ff")
-    mat_beak = make_glossy_mat("owl_beak", "#ffb028", roughness=0.22, coat=0.65)
-    mat_gold = make_metal_mat("owl_gold", "#ffe066")
+    # Dusty taupe-brown flocked owl + pastel lilac scalloped feather trim + metallic gold beak & feet! (NO head star!)
+    mat_body = make_plush_mat("owl_fur", use_vcol=True, roughness=0.86, sheen=0.90, sheen_tint_hex="#f3e8ff")
+    mat_lav = make_plush_mat("owl_lavender", "#bba8ce", roughness=0.58, sheen=0.72)
+    mat_gold = make_metal_mat("owl_gold", "#dfb451", roughness=0.22, metallic=0.85)
     mat_beak_in = make_glossy_mat("owl_beak_in_m", "#9c2244", roughness=0.35, coat=0.25)
 
-    torso = make_smooth_pear_torso("owl_torso", (0, 0.02, 0.62), 0.49, 0.44, 0.54, mat_body, subsurf=1)
-    head = make_smooth_mochi_head("owl_head", (0, 0.0, 1.32), 0.50, 0.45, 0.43, mat_body, subsurf=2)
+    torso = make_smooth_pear_torso("owl_torso", (0, 0.02, 0.62), 0.50, 0.45, 0.54, mat_body, subsurf=1)
+    head = make_smooth_mochi_head("owl_head", (0, 0.0, 1.32), 0.54, 0.47, 0.45, mat_body, subsurf=2)
 
     plush_parts = [(torso, "torso"), (head, "head")]
     arm_pts, ear_pts = {}, {}
     for side, sgn in [("L", -1.0), ("R", 1.0)]:
-        ap = [(sgn * 0.27, -0.01, 0.90), (sgn * 0.58, -0.04, 0.80), (sgn * 0.74, -0.05, 0.60)]
+        ap = [(sgn * 0.28, -0.01, 0.90), (sgn * 0.58, -0.04, 0.78), (sgn * 0.70, -0.05, 0.56)]
         arm_pts[side] = ap
-        plush_parts.append((make_rounded_capsule_tube(f"owl_wing_{side}", ap, [(0.155, 0.092), (0.148, 0.082), (0.092, 0.052)], mat_body, segs=22), f"arm_{side}"))
-        ep = [(sgn * 0.27, 0.02, 1.56), (sgn * 0.40, 0.01, 1.76), (sgn * 0.47, 0.0, 1.92)]
+        plush_parts.append((make_rounded_capsule_tube(f"owl_wing_{side}", ap, [(0.160, 0.095), (0.152, 0.084), (0.096, 0.054)], mat_body, segs=22), f"arm_{side}"))
+        ep = [(sgn * 0.27, 0.02, 1.56), (sgn * 0.42, 0.01, 1.72), (sgn * 0.56, -0.02, 1.88)]
         ear_pts[side] = ep
-        plush_parts.append((make_rounded_capsule_tube(f"owl_tuft_{side}", ep, [(0.132, 0.09), (0.096, 0.068), (0.036, 0.028)], mat_body, segs=18), f"ear_{side}"))
+        plush_parts.append((make_rounded_capsule_tube(f"owl_tuft_{side}", ep, [(0.145, 0.088), (0.110, 0.068), (0.045, 0.032)], mat_body, segs=18, smooth_subdiv=2), f"ear_{side}"))
 
-    c_lav = hex_to_rgba("#7d689e")
-    c_lav_hi = hex_to_rgba("#a892c9")
-    c_cream = hex_to_rgba("#fcf4ff")
-    c_speck = hex_to_rgba("#6a5687")
-    c_blush = hex_to_rgba("#ffa0c2")
+    c_taupe = hex_to_rgba("#9a837b")
+    c_taupe_hi = hex_to_rgba("#a9928a")
+    c_cream = hex_to_rgba("#f3e8d8")
+    c_lav = hex_to_rgba("#bba8ce")
+    c_gold_sp = hex_to_rgba("#dfb962")
+    c_blush = hex_to_rgba("#ebb9be")
 
     def owl_color(v, n, ptag):
-        col = mix_rgba(c_lav, c_lav_hi, smoothstep(0.2, 1.75, v.z))
+        col = mix_rgba(c_taupe, c_taupe_hi, smoothstep(0.2, 1.75, v.z))
+        if ptag in ("arm_L", "arm_R") and v.z < 0.70:
+            col = mix_rgba(col, c_lav, (1.0 - smoothstep(0.56, 0.70, v.z)) * 0.72)
         if ptag == "torso" and v.y < -0.08:
-            bd = math.sqrt((v.x / 0.35) ** 2 + ((v.z - 0.56) / 0.42) ** 2)
+            bd = math.sqrt((v.x / 0.36) ** 2 + ((v.z - 0.56) / 0.43) ** 2)
             col = mix_rgba(col, c_cream, 1.0 - smoothstep(0.84, 0.98, bd))
-            if bd < 0.72 and v.z > 0.30 and v.z < 0.80:
-                sp = math.sin(v.x * 26.0) * math.cos(v.z * 28.0)
-                col = mix_rgba(col, c_speck, smoothstep(0.62, 0.88, sp) * 0.55)
+            if bd < 0.74 and v.z > 0.26 and v.z < 0.80:
+                sp_lav = math.sin(v.x * 24.0) * math.cos(v.z * 26.0)
+                col = mix_rgba(col, c_lav, smoothstep(0.58, 0.85, sp_lav) * 0.72)
+                sp_g = math.sin(v.x * 31.0 + 1.4) * math.cos(v.z * 29.0 + 0.8)
+                col = mix_rgba(col, c_gold_sp, smoothstep(0.74, 0.92, sp_g) * 0.75)
         elif ptag == "head" and v.y < -0.08:
-            fl = math.sqrt(((v.x + 0.16) / 0.23) ** 2 + ((v.z - 1.32) / 0.22) ** 2)
-            fr = math.sqrt(((v.x - 0.16) / 0.23) ** 2 + ((v.z - 1.32) / 0.22) ** 2)
-            fm = math.sqrt((v.x / 0.28) ** 2 + ((v.z - 1.18) / 0.20) ** 2)
+            fl = math.sqrt(((v.x + 0.17) / 0.245) ** 2 + ((v.z - 1.32) / 0.235) ** 2)
+            fr = math.sqrt(((v.x - 0.17) / 0.245) ** 2 + ((v.z - 1.32) / 0.235) ** 2)
+            fm = math.sqrt((v.x / 0.30) ** 2 + ((v.z - 1.18) / 0.21) ** 2)
             w_mask = max(
                 1.0 - smoothstep(0.88, 0.98, fl),
                 1.0 - smoothstep(0.88, 0.98, fr),
                 1.0 - smoothstep(0.88, 0.98, fm),
             )
             col = mix_rgba(col, c_cream, w_mask)
-            col = _cheek_blush_mix(col, v, (0, 0, 1.32), 0.29, -0.33, 1.21, 0.092, 0.064, c_blush, 0.65)
-        return mul_rgb(col, 0.91 + 0.09 * smoothstep(0.0, 0.9, v.z))
+            col = _cheek_blush_mix(col, v, (0, 0, 1.32), 0.31, -0.35, 1.21, 0.098, 0.068, c_blush, 0.65)
+        return mul_rgb(col, 0.92 + 0.08 * smoothstep(0.0, 0.9, v.z))
 
     for obj, ptag in plush_parts:
         paint_vcol_surface(obj, lambda v, n, _t=ptag: owl_color(v, n, _t))
 
     accs = []
+    # Complete pastel lilac-lavender scalloped feather trim framing brows + full cheeks + chest edge!
     for side, sgn in [("L", -1.0), ("R", 1.0)]:
-        accs.append(make_uv_sphere(f"owl_foot_{side}", (sgn * 0.19, -0.14, 0.10),
-                                   (0.145, 0.21, 0.105), mat_beak, segs=20, rings=14,
-                                   rot=(0, 0, sgn * 0.15), bone_tag=f"leg_{side}"))
-    accs.extend(make_doll_eye("owl", "L", (-0.185, -0.41, 1.33), 0.112, "#d98b16", "#fcf4ff"))
-    accs.extend(make_doll_eye("owl", "R", (0.185, -0.41, 1.33), 0.112, "#d98b16", "#fcf4ff"))
-    owl_brows, owl_brow_c = make_eyebrows("owl", (-0.185, -0.41, 1.33), (0.185, -0.41, 1.33), 0.112, "#463563", 1.12)
+        # Secondary layered feather barbs nestled organically along curved ear tufts
+        for bi, (bx, bz, br) in enumerate([(0.39, 1.77, 0.056), (0.49, 1.72, 0.046)]):
+            accs.append(make_uv_sphere(f"owl_tbarb_{side}_{bi}", (sgn * bx, 0.01, bz),
+                                       (br * 1.45, br * 0.62, br * 0.76), mat_lav, segs=10, rings=8,
+                                       rot=(0.1, -sgn * 0.62, 0), bone_tag=f"ear_{side}_1"))
+        # 7 overlapping lavender scallops curving around brow AND down outer cheek of facial disc
+        scallop_pts = [
+            (0.11, -0.395, 1.57),
+            (0.22, -0.380, 1.56),
+            (0.32, -0.340, 1.52),
+            (0.41, -0.270, 1.44),
+            (0.45, -0.215, 1.34),
+            (0.43, -0.215, 1.24),
+            (0.36, -0.265, 1.15),
+        ]
+        for fi, (fx, fy, fz) in enumerate(scallop_pts):
+            accs.append(make_uv_sphere(f"owl_lsc_{side}_{fi}", (sgn * fx, fy, fz),
+                                       (0.074, 0.048, 0.058), mat_lav, segs=12, rings=8,
+                                       rot=(0.15, sgn * (0.25 + fi * 0.10), 0), bone_tag="head"))
+        # 3 sculpted rounded lavender-tipped feather tips trailing smoothly off lower wing edges
+        for wi in range(3):
+            wx = sgn * (0.68 - wi * 0.048)
+            wz = 0.50 - wi * 0.032
+            accs.append(make_uv_sphere(f"owl_wfeath_{side}_{wi}", (wx, 0.02, wz),
+                                       (0.058, 0.036, 0.082), mat_lav, segs=12, rings=8,
+                                       rot=(0.06, sgn * (0.24 + wi * 0.14), 0), bone_tag=f"arm_{side}_low"))
+        # Metallic gold chunky 3-toed feet!
+        accs.append(make_uv_sphere(f"owl_foot_{side}", (sgn * 0.19, -0.11, 0.10),
+                                   (0.128, 0.145, 0.095), mat_gold, segs=18, rings=12,
+                                   rot=(0, 0, sgn * 0.12), bone_tag=f"leg_{side}"))
+        for ti, (tx_off, ty_off, trot) in enumerate([(-0.072, -0.23, 0.28), (0.0, -0.255, 0.0), (0.072, -0.23, -0.28)]):
+            accs.append(make_uv_sphere(f"owl_toe_{side}_{ti}", (sgn * 0.19 + tx_off, ty_off, 0.088),
+                                       (0.052, 0.098, 0.062), mat_gold, segs=12, rings=8,
+                                       rot=(0, 0, trot + sgn * 0.10), bone_tag=f"leg_{side}"))
+    # Scalloped lavender chest upper-edge trim
+    for ci in range(5):
+        t = ci - 2
+        accs.append(make_uv_sphere(f"owl_csc_{ci}", (t * 0.11, -0.34 + abs(t) * 0.032, 0.89 - abs(t) * 0.015),
+                                   (0.072, 0.044, 0.052), mat_lav, segs=12, rings=8, bone_tag="chest"))
+
+    # Huge wide-set dark owl eyes encircled by LUMINOUS 360° honey-gold iris ring + 4-pt star catchlights!
+    accs.extend(make_doll_eye("owl", "L", (-0.20, -0.435, 1.33), 0.148, "#221712", "#f3e8d8", iris_ring_hex="#d59b2c", use_star=True, sclera=True, lashes=True))
+    accs.extend(make_doll_eye("owl", "R", (0.20, -0.435, 1.33), 0.148, "#221712", "#f3e8d8", iris_ring_hex="#d59b2c", use_star=True, sclera=True, lashes=True))
+    owl_brows, owl_brow_c = make_eyebrows("owl", (-0.20, -0.435, 1.33), (0.20, -0.435, 1.33), 0.148, "#87729c", 1.12)
     accs.extend(owl_brows)
-    accs.append(make_uv_sphere("owl_beak_up", (0, -0.478, 1.235), (0.088, 0.102, 0.058), mat_beak, segs=18, rings=12,
-                               sculpt_fn=lambda p: Vector((p.x * (1.0 - 0.45 * max(0, -p.y / 0.102)), p.y, p.z - 0.025 * max(0, -p.y / 0.102))),
+    # Sharper metallic gold hooked diamond beak!
+    accs.append(make_uv_sphere("owl_beak_up", (0, -0.505, 1.242), (0.084, 0.118, 0.068), mat_gold, segs=18, rings=12,
+                               sculpt_fn=lambda p: Vector((p.x * (1.0 - 0.68 * max(0, -p.y / 0.118)), p.y, p.z - 0.048 * (max(0, -p.y / 0.118) ** 1.4))),
                                bone_tag="head"))
-    accs.append(make_uv_sphere("owl_beak_low", (0, -0.464, 1.19), (0.072, 0.082, 0.042), mat_beak, segs=16, rings=10,
+    accs.append(make_uv_sphere("owl_beak_low", (0, -0.486, 1.19), (0.072, 0.084, 0.042), mat_gold, segs=16, rings=10,
                                bone_tag="jaw"))
-    accs.append(make_uv_sphere("owl_beak_mouth", (0, -0.454, 1.202), (0.064, 0.060, 0.048), mat_beak_in, segs=14, rings=10,
+    accs.append(make_uv_sphere("owl_beak_mouth", (0, -0.476, 1.202), (0.064, 0.060, 0.048), mat_beak_in, segs=14, rings=10,
                                bone_tag="mouth_o"))
-    # Cute tiny golden star crest on prop_top
-    accs.append(make_star_clip("owl_crest", (0, -0.06, 1.82), (0.12, 0, 0), mat_gold, "prop_top"))
 
     spec = {
         "kind": "biped",
@@ -1463,22 +1775,21 @@ def build_owl():
         "chest": (0, 0.01, 0.90),
         "neck": (0, 0.01, 1.04),
         "head": (0, 0.0, 1.32),
-        "head_top": (0, 0.0, 1.74),
-        "hat_socket": (0, 0.0, 1.72),
-        "glasses_socket": (0, -0.49, 1.33),
+        "head_top": (0, 0.0, 1.77),
+        "hat_socket": (0, 0.0, 1.74),
+        "glasses_socket": (0, -0.53, 1.33),
         "arm_L": arm_pts["L"],
         "arm_R": arm_pts["R"],
         "leg_L": ((-0.19, -0.08, 0.24), (-0.19, -0.14, 0.02)),
         "leg_R": ((0.19, -0.08, 0.24), (0.19, -0.14, 0.02)),
         "ear_L": ear_pts["L"],
         "ear_R": ear_pts["R"],
-        "jaw": ((0, -0.38, 1.21), (0, -0.49, 1.17)),
-        "prop_top": ((0, -0.04, 1.72), (0, -0.06, 1.94)),
-        "eye_L": (-0.185, -0.41, 1.33),
-        "eye_R": (0.185, -0.41, 1.33),
+        "jaw": ((0, -0.40, 1.21), (0, -0.51, 1.17)),
+        "eye_L": (-0.20, -0.435, 1.33),
+        "eye_R": (0.20, -0.435, 1.33),
         "brow_L": owl_brow_c["L"],
         "brow_R": owl_brow_c["R"],
-        "mouth": (0, -0.458, 1.19),
+        "mouth": (0, -0.478, 1.19),
     }
     return plush_parts, accs, spec
 
@@ -1762,6 +2073,7 @@ def build_animations(animal_id, arm_obj, spec):
     is_bunny = animal_id == "bunny"
     is_panda = animal_id == "panda"
     is_dog = animal_id == "dog"
+    is_capy = animal_id == "capybara"
 
     def set_face(f, left_happy=False, right_happy=False, mouth_mode="closed",
                  blink_l=0.0, blink_r=0.0, brow_mode="none",
@@ -1795,8 +2107,8 @@ def build_animations(animal_id, arm_obj, spec):
 
         if "brow_L" in pbs and "brow_R" in pbs:
             if brow_mode == "determined":
-                set_key(pbs["brow_L"], f, loc=(0, -0.015, 0), rot=(0, 0, -0.32), scale=(1.0, 1.0, 1.0))
-                set_key(pbs["brow_R"], f, loc=(0, -0.015, 0), rot=(0, 0, 0.32), scale=(1.0, 1.0, 1.0))
+                set_key(pbs["brow_L"], f, loc=(0, -0.008, 0), rot=(0, 0, -0.16), scale=(1.0, 1.0, 1.0))
+                set_key(pbs["brow_R"], f, loc=(0, -0.008, 0), rot=(0, 0, 0.16), scale=(1.0, 1.0, 1.0))
             elif brow_mode == "worried":
                 set_key(pbs["brow_L"], f, loc=(0, 0.012, 0), rot=(0, 0, 0.34), scale=(1.0, 1.0, 1.0))
                 set_key(pbs["brow_R"], f, loc=(0, 0.012, 0), rot=(0, 0, -0.34), scale=(1.0, 1.0, 1.0))
@@ -1881,7 +2193,7 @@ def build_animations(animal_id, arm_obj, spec):
             r("head", f, math.sin(t - 0.8) * 0.05, math.sin(t - 0.8) * 0.12, math.cos(t - 0.8) * 0.06)
             r("prop_top", f, 0, 0, math.sin(t - 0.6) * 0.08)
             set_tongue(f, visible=False)
-        set_face(f, happy=False, open_mouth=False, blink=0.0)
+        set_face(f, happy=is_capy, open_mouth=False, blink=0.0)
 
     # 2. WAVE (66f = 2.2s loop) — deep-socket rounded shoulder lift + bent elbow wave!
     def anim_wave(f, u):
@@ -1957,7 +2269,7 @@ def build_animations(animal_id, arm_obj, spec):
                 r(f"coil_{ci}", f, 0, g * 0.10, 0)
             r("head", f, 0, g * 0.36, g * 0.12)
             set_tongue(f, visible=False)
-        set_face(f, happy=False, open_mouth=False, blink=0.0)
+        set_face(f, happy=is_capy, open_mouth=False, blink=0.0)
 
     # 4. HAPPY (48f = 1.6s loop)
     def anim_happy(f, u):
@@ -2640,10 +2952,77 @@ def render_new_animals_showcase(output_path):
     print(f"NEW ANIMALS SHOWCASE RENDERED: {output_path}")
 
 
+def render_all9_portraits_match(output_path):
+    """Render all 9 redesigned animals in a crisp 3x3 studio grid (idle f=1) for 1:1 portrait QA."""
+    clear_scene()
+    scene = bpy.context.scene
+    scene.render.engine = "BLENDER_EEVEE"
+    scene.render.fps = 30
+    scene.render.resolution_x = 1800
+    scene.render.resolution_y = 1600
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.filepath = output_path
+    scene.view_settings.view_transform = "AgX"
+
+    world = bpy.data.worlds.new("StudioGrid")
+    scene.world = world
+    world.use_nodes = True
+    bg = world.node_tree.nodes["Background"]
+    bg.inputs["Color"].default_value = hex_to_rgba("#f2ecf8")
+    bg.inputs["Strength"].default_value = 0.90
+
+    # Place 3 rows x 3 cols vertically along Z so every character gets straight-on studio lighting & clear silhouette!
+    col_spacing = 2.55
+    row_spacing = 2.65
+    for idx, aid in enumerate(ANIMALS):
+        row = idx // 3
+        col = idx % 3
+        x_pos = (col - 1) * col_spacing
+        z_pos = (1 - row) * row_spacing - 0.95
+        bpy.ops.import_scene.gltf(filepath=os.path.join(MODELS_DIR, f"animal-{aid}.glb"))
+        imported = list(bpy.context.selected_objects)
+        for o in imported:
+            if o.parent is None:
+                o.location = (x_pos, 0, z_pos)
+                o.rotation_euler = (0, 0, -0.10 if col == 0 else (0.10 if col == 2 else 0.0))
+            if o.type == "ARMATURE" and o.animation_data:
+                for tr in o.animation_data.nla_tracks:
+                    tr.mute = (tr.name != "idle")
+                o.animation_data.action = None
+
+    scene.frame_set(1)
+
+    def add_area(name, loc, rot, energy, size, color_hex):
+        ld = bpy.data.lights.new(name, "AREA")
+        ld.energy = energy
+        ld.size = size
+        ld.color = hex_to_rgba(color_hex)[:3]
+        lo = bpy.data.objects.new(name, ld)
+        scene.collection.objects.link(lo)
+        lo.location = loc
+        lo.rotation_euler = rot
+
+    add_area("Key", (4.5, -10.0, 5.5), (math.radians(65), 0, math.radians(24)), 540, 9.0, "#fff8f0")
+    add_area("Fill", (-6.0, -9.0, 2.0), (math.radians(82), 0, math.radians(-35)), 320, 9.0, "#e2edff")
+    add_area("Rim", (0.0, 6.5, 4.0), (math.radians(70), 0, math.radians(180)), 260, 11.0, "#ffe4f0")
+
+    cam_d = bpy.data.cameras.new("CamGrid")
+    cam_d.lens = 45
+    cam = bpy.data.objects.new("CamGrid", cam_d)
+    scene.collection.objects.link(cam)
+    cam.location = (0, -13.2, 0.20)
+    cam.rotation_euler = (math.radians(90.0), 0, 0)
+    scene.camera = cam
+
+    bpy.ops.render.render(write_still=True)
+    print(f"ALL-9 PORTRAITS MATCH RENDERED: {output_path}")
+
+
 if __name__ == "__main__":
     missing = build_and_export_all()
-    render_new_animals_showcase(PREVIEW_NEW_ANIMALS_PATH)
+    render_all9_portraits_match(PREVIEW_PORTRAITS_PATH)
     if missing:
         print(f"ERROR: Missing clips: {missing}")
         sys.exit(1)
-    print("DONE: All 9 GLBs (17 clips + hat/glasses sockets) exported + new animals preview rendered.")
+    print("DONE: All 9 GLBs (17 clips + hat/glasses sockets) exported + 3x3 portrait-match sheet rendered.")

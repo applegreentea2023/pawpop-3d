@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pawpop-3d-v4';
+const CACHE_NAME = 'pawpop-3d-v5';
 const PRECACHE_URLS = [
   './',
   './index.html',

@@ -43,19 +43,22 @@ def build_santa_hat():
     mat_red = make_plush_mat("acc_santa_red", "#e02848", roughness=0.72, sheen=0.86, sheen_tint_hex="#ffd6de")
     mat_white = make_plush_mat("acc_santa_white", "#fbf7f4", roughness=0.88, sheen=0.92, sheen_tint_hex="#ffffff")
     objs = []
-    # Compact raised white brim sits cleanly BETWEEN cat/fox/dog ears!
-    bz = 0.135
-    brim_pts = [(math.cos(a) * 0.20, math.sin(a) * 0.20, bz) for a in [2 * math.pi * i / 28 for i in range(29)]]
-    objs.append(make_rounded_capsule_tube("santa_brim", brim_pts, [0.068] * 29, mat_white, segs=14, smooth_subdiv=1, cap_rings=0, closed=True))
+    # Wide curved white brim hugs cat/fox/dog skull cleanly between & behind ears!
+    bz = 0.045
+    brim_pts = [
+        (math.cos(a) * 0.295, math.sin(a) * 0.275, bz - 0.048 * (math.sin(a) ** 2))
+        for a in [2 * math.pi * i / 32 for i in range(33)]
+    ]
+    objs.append(make_rounded_capsule_tube("santa_brim", brim_pts, [0.086] * 33, mat_white, segs=16, smooth_subdiv=1, cap_rings=0, closed=True))
     cone_pts = [
         (0.0, 0.0, bz + 0.03),
-        (0.04, -0.04, bz + 0.24),
-        (0.18, -0.10, bz + 0.44),
-        (0.36, -0.16, bz + 0.42),
-        (0.46, -0.22, bz + 0.26),
+        (0.04, 0.02, bz + 0.27),
+        (0.16, 0.12, bz + 0.46),
+        (0.32, 0.22, bz + 0.43),
+        (0.42, 0.30, bz + 0.26),
     ]
-    objs.append(make_rounded_capsule_tube("santa_cone", cone_pts, [0.195, 0.16, 0.12, 0.082, 0.052], mat_red, segs=24, smooth_subdiv=4, cap_rings=5))
-    objs.append(make_uv_sphere("santa_pom", (0.48, -0.24, bz + 0.18), (0.145, 0.145, 0.145), mat_white, segs=18, rings=14))
+    objs.append(make_rounded_capsule_tube("santa_cone", cone_pts, [0.275, 0.215, 0.155, 0.105, 0.062], mat_red, segs=24, smooth_subdiv=4, cap_rings=5))
+    objs.append(make_uv_sphere("santa_pom", (0.44, 0.34, bz + 0.18), (0.145, 0.145, 0.145), mat_white, segs=18, rings=14))
     return objs
 
 
@@ -68,14 +71,17 @@ def build_sunglasses():
     fy = -0.17
     fz = 0.045
     for side, sgn in [("L", -1.0), ("R", 1.0)]:
-        cx = sgn * 0.205
-        ring_pts = [(cx + math.cos(a) * 0.152, fy, fz + math.sin(a) * 0.122) for a in [2 * math.pi * i / 24 for i in range(25)]]
-        objs.append(make_rounded_capsule_tube(f"sun_frame_{side}", ring_pts, [0.025] * 25, mat_gold, segs=10, smooth_subdiv=1, cap_rings=0, closed=True))
-        objs.append(make_uv_sphere(f"sun_lens_{side}", (cx, fy + 0.002, fz), (0.148, 0.042, 0.118), mat_lens, segs=22, rings=14))
-        gleam_pts = [(cx - 0.072, fy - 0.042, fz + 0.045), (cx - 0.015, fy - 0.042, fz - 0.045)]
-        objs.append(make_rounded_capsule_tube(f"sun_gleam_{side}", gleam_pts, [0.012, 0.009], mat_gleam, segs=8, smooth_subdiv=1, cap_rings=2))
-        objs.append(make_rounded_capsule_tube(f"sun_arm_{side}", [(cx + sgn * 0.150, fy + 0.02, fz + 0.02), (cx + sgn * 0.26, fy + 0.44, fz + 0.02)],
-                                              [0.014, 0.012], mat_gold, segs=8, smooth_subdiv=1, cap_rings=2))
+        cx = sgn * 0.218
+        ring_pts = [(cx + math.cos(a) * 0.168, fy, fz + math.sin(a) * 0.136) for a in [2 * math.pi * i / 24 for i in range(25)]]
+        objs.append(make_rounded_capsule_tube(f"sun_frame_{side}", ring_pts, [0.026] * 25, mat_gold, segs=10, smooth_subdiv=1, cap_rings=0, closed=True))
+        objs.append(make_uv_sphere(f"sun_lens_{side}", (cx, fy + 0.002, fz), (0.164, 0.042, 0.132), mat_lens, segs=22, rings=14))
+        gleam_pts = [(cx - 0.078, fy - 0.042, fz + 0.048), (cx - 0.016, fy - 0.042, fz - 0.048)]
+        objs.append(make_rounded_capsule_tube(f"sun_gleam_{side}", gleam_pts, [0.013, 0.009], mat_gleam, segs=8, smooth_subdiv=1, cap_rings=2))
+        objs.append(make_rounded_capsule_tube(
+            f"sun_arm_{side}",
+            [(cx + sgn * 0.162, fy + 0.02, fz + 0.02), (cx + sgn * 0.255, fy + 0.22, fz + 0.03), (cx + sgn * 0.205, fy + 0.44, fz + 0.01)],
+            [0.014, 0.013, 0.011], mat_gold, segs=8, smooth_subdiv=2, cap_rings=2
+        ))
     objs.append(make_rounded_capsule_tube("sun_bridge", [(-0.055, fy - 0.010, fz + 0.032), (0.0, fy - 0.028, fz + 0.050), (0.055, fy - 0.010, fz + 0.032)],
                                           [0.019, 0.020, 0.019], mat_gold, segs=8, smooth_subdiv=2, cap_rings=2))
     return objs
@@ -87,10 +93,10 @@ def build_wizard_hat():
     mat_gold = make_metal_mat("acc_wiz_gold", "#ffd24d")
     objs = []
     # Raised +0.065 so wide brim cleanly clears Capybara/Cat/Dog round ears!
-    bz = 0.075
-    brim_pts = [(math.cos(a) * 0.48, math.sin(a) * 0.44, bz + math.cos(a * 2.0) * 0.022) for a in [2 * math.pi * i / 32 for i in range(33)]]
-    objs.append(make_rounded_capsule_tube("wiz_brim", brim_pts, [0.052] * 33, mat_hat, segs=12, smooth_subdiv=1, cap_rings=0, closed=True))
-    objs.append(make_uv_sphere("wiz_brim_disc", (0, 0, bz - 0.005), (0.48, 0.44, 0.034), mat_hat, segs=32, rings=10))
+    bz = 0.045
+    brim_pts = [(math.cos(a) * 0.54, math.sin(a) * 0.49, bz + math.cos(a * 2.0) * 0.024) for a in [2 * math.pi * i / 32 for i in range(33)]]
+    objs.append(make_rounded_capsule_tube("wiz_brim", brim_pts, [0.056] * 33, mat_hat, segs=12, smooth_subdiv=1, cap_rings=0, closed=True))
+    objs.append(make_uv_sphere("wiz_brim_disc", (0, 0, bz - 0.005), (0.54, 0.49, 0.036), mat_hat, segs=32, rings=10))
     cone_pts = [
         (0.0, 0.0, bz + 0.03),
         (-0.02, 0.02, bz + 0.27),
@@ -111,14 +117,17 @@ def build_wizard_hat():
 def build_ribbon():
     mat_rib = make_plush_mat("acc_rib_pink", "#ff6ea8", roughness=0.36, sheen=0.62, coat=0.38)
     mat_pearl = make_glossy_mat("acc_rib_pearl", "#fff8fc", roughness=0.08, coat=1.0)
-    # Big satin double-loop bow perched prominently forward-high!
-    objs = make_bow("acc_ribbon", (0.0, -0.22, 0.22), (0.12, 0.0, -0.06), mat_rib, mat_pearl, "none")
-    center = Vector((0.0, -0.22, 0.22))
-    scale_f = 1.65
+    # Cozy satin hair-clip bow seated snugly high between ears (no clipping into tufts/brows!)
+    center = Vector((0.0, -0.14, 0.13))
+    objs = make_bow("acc_ribbon", tuple(center), (0.20, 0.10, -0.18), mat_rib, mat_pearl, "none")
+    scale_f = 1.12
     for o in objs:
         offset = Vector(o.location) - center
+        if "tail_" in o.name:
+            offset.z *= 0.62
+            offset.x *= 1.35
         o.location = center + offset * scale_f
-        o.scale = (scale_f, scale_f, scale_f)
+        o.scale = (scale_f, scale_f, scale_f * (0.72 if "tail_" in o.name else 1.0))
         bpy.ops.object.select_all(action="DESELECT")
         o.select_set(True)
         bpy.context.view_layer.objects.active = o
@@ -206,9 +215,19 @@ def render_accessories_preview():
         bpy.context.view_layer.update()
         scene.frame_set(1)
         if arm_obj and sock_name in arm_obj.pose.bones:
-            if hide_prop and "prop_top" in arm_obj.pose.bones:
-                arm_obj.pose.bones["prop_top"].scale = (0.001, 0.001, 0.001)
-                bpy.context.view_layer.update()
+            if hide_prop:
+                # Hide any crown prop meshes bound solely to prop_top so hats never clip them in preview
+                for o in list(bpy.context.scene.objects):
+                    if o.type == "MESH" and o.parent == arm_obj and "prop_top" in o.vertex_groups:
+                        vg_idx = o.vertex_groups["prop_top"].index
+                        has_prop_w = any(
+                            g.group == vg_idx and g.weight > 0.5
+                            for v in o.data.vertices
+                            for g in v.groups
+                        )
+                        if has_prop_w:
+                            o.hide_render = True
+                            o.hide_viewport = True
             sock_world = arm_obj.matrix_world @ arm_obj.pose.bones[sock_name].head
             bpy.ops.import_scene.gltf(filepath=os.path.join(MODELS_DIR, f"acc-{acc_id}.glb"))
             for ao in bpy.context.selected_objects:
