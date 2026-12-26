@@ -1,13 +1,15 @@
 import { LEVELS } from '../game/levels';
 import { ACCESSORIES, STORY_EPILOGUE, STORY_PROLOGUE } from '../game/modes';
-import type { AccessoryId, AnimalId, FloatingTextEvent, GamePhase, HudSnapshot } from '../game/types';
+import type { AccessoryId, AnimalId, FloatingTextEvent, GamePhase, HudSnapshot, LevelConfig } from '../game/types';
 import { getAnimalCutout } from '../scene/ChromaCutout';
+import { buildWorldMapPathSegments, getWorldMapNode, type WorldMapNode } from './worldMapData';
 
 export interface HudHandlers {
   onStartAdventure: () => void;
   onStartEndless: () => void;
   onStartDaily: () => void;
   onSelectLevel: (levelId: number) => void;
+  onMapZoomStart?: () => void;
   onToggleUnlockAll: (enabled: boolean) => void;
   onBuyOrEquipAccessory: (animalId: AnimalId, accId: AccessoryId) => void;
   onToggleHaptics: () => void;
@@ -126,7 +128,19 @@ export class HudController {
 
   private levelsDialog = document.getElementById('levels-dialog') as HTMLDialogElement;
   private levelsGrid = document.getElementById('levels-grid')!;
+  private worldMapScroll = document.getElementById('world-map-scroll')!;
+  private worldMapStage = document.getElementById('world-map-stage')!;
+  private worldMapPaths = document.getElementById('world-map-paths') as unknown as SVGSVGElement;
+  private mapZoomFlash = document.getElementById('map-zoom-flash')!;
+  private mapTotalStars = document.getElementById('map-total-stars')!;
+  private mapPreviewAvatar = document.getElementById('map-preview-avatar')!;
+  private mapPreviewTitle = document.getElementById('map-preview-title')!;
+  private mapPreviewSkill = document.getElementById('map-preview-skill')!;
+  private mapPreviewMeta = document.getElementById('map-preview-meta')!;
   private chkUnlockAll = document.getElementById('chk-unlock-all') as HTMLInputElement;
+  private isMapZooming = false;
+  private mapZoomTimer: number | null = null;
+  private previewedLevelId = 1;
 
   private wardrobeDialog = document.getElementById('wardrobe-dialog') as HTMLDialogElement;
   private wardrobeCoins = document.getElementById('wardrobe-coins')!;
@@ -263,6 +277,9 @@ export class HudController {
 
     const onDialogClose = (dlg: HTMLDialogElement) => {
       dlg.returnValue = '';
+      if (dlg === this.levelsDialog) {
+        this.resetMapZoomState();
+      }
       const action = resolveSecondaryDialogCloseAction(
         this.latestSnapshot?.phase,
         this.hasSecondaryDialogOpen(),
@@ -366,13 +383,42 @@ export class HudController {
     this.tutorialOverlay.classList.toggle('hidden', !visible);
   }
 
+  private resetMapZoomState(): void {
+    if (this.mapZoomTimer !== null) {
+      window.clearTimeout(this.mapZoomTimer);
+      this.mapZoomTimer = null;
+    }
+    this.isMapZooming = false;
+    this.worldMapStage.classList.remove('zooming');
+    this.worldMapStage.style.transformOrigin = '';
+    this.mapZoomFlash.classList.remove('active');
+    this.levelsGrid.querySelectorAll('.zoom-target').forEach((el) => {
+      el.classList.remove('zoom-target');
+    });
+  }
+
   public openLevelsDialog(): void {
     if (!this.latestSnapshot) return;
     if (this.latestSnapshot.phase === 'playing') {
       this.handlers.onPauseChanged(true);
     }
+    this.resetMapZoomState();
     this.renderLevelsGrid(this.latestSnapshot);
     openTopLayer(this.levelsDialog);
+    // Smoothly center the active character node on narrow mobile viewports
+    window.requestAnimationFrame(() => {
+      const targetId =
+        this.latestSnapshot?.mode === 'story'
+          ? this.latestSnapshot.levelId
+          : (this.latestSnapshot?.progress.unlockedLevel ?? 1);
+      const node = getWorldMapNode(targetId);
+      const stageW = this.worldMapStage.scrollWidth;
+      const viewW = this.worldMapScroll.clientWidth;
+      if (stageW > viewW + 4) {
+        const targetLeft = (node.xPct / 100) * stageW - viewW * 0.5;
+        this.worldMapScroll.scrollLeft = Math.max(0, Math.min(stageW - viewW, targetLeft));
+      }
+    });
   }
 
   public openWardrobeDialog(): void {
@@ -458,41 +504,154 @@ export class HudController {
     }
   }
 
+  private updateMapPreview(lvl: LevelConfig, snap: HudSnapshot, lockedHint?: string): void {
+    this.previewedLevelId = lvl.id;
+    const node = getWorldMapNode(lvl.id);
+    const unlocked = snap.progress.unlockAllPreview || lvl.id <= snap.progress.unlockedLevel;
+    const stars = snap.progress.stars[lvl.id] ?? 0;
+
+    if (this.mapPreviewAvatar.dataset.animal !== lvl.animalId) {
+      this.mapPreviewAvatar.dataset.animal = lvl.animalId;
+      this.applyAvatarToEl(this.mapPreviewAvatar, lvl.animalId, lvl.animalEmoji);
+    }
+    this.mapPreviewTitle.textContent = `${lvl.subtitle} · ${lvl.name}`;
+    this.mapPreviewSkill.textContent = `${lvl.skillIcon} ${lvl.skillName}`;
+    this.mapPreviewSkill.style.setProperty('--card-accent', lvl.theme.accentHex);
+
+    if (lockedHint) {
+      this.mapPreviewMeta.textContent = `🔒 ${lockedHint}`;
+    } else if (unlocked) {
+      const starBadge = stars > 0 ? `・已獲 ${'★'.repeat(stars)}` : '';
+      this.mapPreviewMeta.textContent = `${lvl.animalSpecies}「${lvl.animalName}」・${node.biomeTag}${starBadge}・撳一下即 Zoom-In 出發！`;
+    } else {
+      this.mapPreviewMeta.textContent = `🔒 ${lvl.animalSpecies}「${lvl.animalName}」・過咗第 ${Math.max(1, lvl.id - 1)} 關（或開「自由選關」）即可解鎖！`;
+    }
+  }
+
+  private launchLevelFromMap(levelId: number, node: WorldMapNode, btn: HTMLButtonElement): void {
+    if (this.isMapZooming) return;
+    this.isMapZooming = true;
+    this.handlers.onMapZoomStart?.();
+
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      this.handlers.onSelectLevel(levelId);
+      this.resetMapZoomState();
+      void closeTopLayer(this.levelsDialog);
+      document.getElementById('game-canvas')?.focus({ preventScroll: true });
+      return;
+    }
+
+    // Center zoom-in spotlight precisely on the clicked character node (even when horizontally scrolled)
+    const scrollRect = this.worldMapScroll.getBoundingClientRect();
+    const btnRect = btn.getBoundingClientRect();
+    const flashX = btnRect.left + btnRect.width * 0.5 - scrollRect.left;
+    const flashY = btnRect.top + btnRect.height * 0.5 - scrollRect.top;
+    this.mapZoomFlash.style.setProperty('--zoom-x', `${Math.round(flashX)}px`);
+    this.mapZoomFlash.style.setProperty('--zoom-y', `${Math.round(flashY)}px`);
+
+    this.worldMapStage.style.transformOrigin = `${node.xPct}% ${node.yPct}%`;
+    this.levelsGrid.querySelectorAll('.zoom-target').forEach((el) => el.classList.remove('zoom-target'));
+    btn.classList.add('zoom-target');
+    this.worldMapStage.classList.add('zooming');
+    this.mapZoomFlash.classList.add('active');
+
+    this.mapZoomTimer = window.setTimeout(() => {
+      this.handlers.onSelectLevel(levelId);
+      this.levelsDialog.removeAttribute('data-closing');
+      if (this.levelsDialog.open) {
+        this.levelsDialog.close();
+      }
+      this.resetMapZoomState();
+      document.getElementById('game-canvas')?.focus({ preventScroll: true });
+    }, 450);
+  }
+
   private renderLevelsGrid(snap: HudSnapshot): void {
     this.chkUnlockAll.checked = snap.progress.unlockAllPreview;
+    const totalStars = LEVELS.reduce((acc, lvl) => acc + (snap.progress.stars[lvl.id] ?? 0), 0);
+    this.mapTotalStars.textContent = `⭐ ${totalStars} / ${LEVELS.length * 3}`;
+
+    // Render glowing SVG Bezier trail between consecutive map stations
+    const svgNS = 'http://www.w3.org/2000/svg';
+    this.worldMapPaths.innerHTML = '';
+    const segments = buildWorldMapPathSegments(1000, 562);
+    for (const seg of segments) {
+      const segUnlocked = snap.progress.unlockAllPreview || seg.toLevelId <= snap.progress.unlockedLevel;
+      const shadow = document.createElementNS(svgNS, 'path');
+      shadow.setAttribute('d', seg.d);
+      shadow.setAttribute('class', 'map-road-shadow');
+      this.worldMapPaths.appendChild(shadow);
+
+      const line = document.createElementNS(svgNS, 'path');
+      line.setAttribute('d', seg.d);
+      line.setAttribute('class', `map-road-line ${segUnlocked ? 'unlocked' : 'locked'}`);
+      this.worldMapPaths.appendChild(line);
+    }
+
+    // Render all 9 animal map pins perched directly on their matching biomes
     this.levelsGrid.innerHTML = '';
+    const activeId =
+      snap.mode === 'story' ? snap.levelId : Math.min(LEVELS.length, snap.progress.unlockedLevel);
 
     for (const lvl of LEVELS) {
+      const node = getWorldMapNode(lvl.id);
       const unlocked = snap.progress.unlockAllPreview || lvl.id <= snap.progress.unlockedLevel;
       const stars = snap.progress.stars[lvl.id] ?? 0;
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = 'level-card' + (snap.mode === 'story' && lvl.id === snap.levelId ? ' current' : '');
-      card.style.setProperty('--card-accent', lvl.theme.accentHex);
-      card.disabled = !unlocked;
+      const isCurrent = lvl.id === activeId;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'map-node' + (isCurrent ? ' current' : '') + (unlocked ? '' : ' locked');
+      btn.style.setProperty('--x', `${node.xPct}%`);
+      btn.style.setProperty('--y', `${node.yPct}%`);
+      btn.style.setProperty('--node-accent', lvl.theme.accentHex);
+      btn.setAttribute('aria-disabled', unlocked ? 'false' : 'true');
+      btn.setAttribute(
+        'aria-label',
+        `${lvl.subtitle} ${lvl.name} ${lvl.animalSpecies}${lvl.animalName} ${unlocked ? `${stars}星` : '未解鎖'}`
+      );
 
       const starStr = unlocked ? '★'.repeat(stars) + '☆'.repeat(3 - stars) : '🔒';
-      card.innerHTML = `
-        <div class="level-card-top">
-          <span class="level-emoji" aria-hidden="true">${lvl.animalEmoji}</span>
-          <span class="level-stars">${starStr}</span>
-        </div>
-        <div class="level-name">${lvl.subtitle} · ${lvl.name}</div>
-        <div class="level-animal">${lvl.animalSpecies}「${lvl.animalName}」</div>
-        <span class="skill-badge">${lvl.skillIcon} ${lvl.skillName}</span>
+      btn.innerHTML = `
+        ${isCurrent ? '<span class="map-here-pin" aria-hidden="true">📍</span>' : ''}
+        <span class="map-node-ring">
+          <span class="map-node-avatar" aria-hidden="true">${lvl.animalEmoji}</span>
+          <span class="map-node-num">${lvl.id}</span>
+        </span>
+        <span class="map-node-stars" aria-hidden="true">${starStr}</span>
+        <span class="map-node-label">${lvl.animalName}</span>
       `;
-      const avatarSlot = card.querySelector<HTMLElement>('.level-emoji');
+
+      const avatarSlot = btn.querySelector<HTMLElement>('.map-node-avatar');
       if (avatarSlot) {
         this.applyAvatarToEl(avatarSlot, lvl.animalId, lvl.animalEmoji);
       }
-      if (unlocked) {
-        card.addEventListener('click', () => {
-          this.handlers.onSelectLevel(lvl.id);
-          void closeTopLayer(this.levelsDialog);
-        });
-      }
-      this.levelsGrid.appendChild(card);
+
+      btn.addEventListener('pointerenter', () => {
+        if (!this.isMapZooming) this.updateMapPreview(lvl, snap);
+      });
+      btn.addEventListener('focus', () => {
+        if (!this.isMapZooming) this.updateMapPreview(lvl, snap);
+      });
+      btn.addEventListener('click', () => {
+        if (!unlocked) {
+          btn.classList.remove('locked-shake');
+          void btn.offsetWidth;
+          btn.classList.add('locked-shake');
+          window.setTimeout(() => btn.classList.remove('locked-shake'), 380);
+          this.updateMapPreview(lvl, snap, `過咗第 ${Math.max(1, lvl.id - 1)} 關（或開「自由選關」）即可解鎖！`);
+          return;
+        }
+        this.updateMapPreview(lvl, snap);
+        this.launchLevelFromMap(lvl.id, node, btn);
+      });
+
+      this.levelsGrid.appendChild(btn);
     }
+
+    const previewLvl = LEVELS.find((l) => l.id === this.previewedLevelId) ?? LEVELS.find((l) => l.id === activeId) ?? LEVELS[0];
+    this.updateMapPreview(previewLvl, snap);
   }
 
   public update(snap: HudSnapshot): void {

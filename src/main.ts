@@ -35,6 +35,12 @@ const hud = new HudController({
     sound.unlock();
     pendingIntroLevelKey = `story-${levelId}`;
     engine.startLevel(levelId);
+    scene.triggerStageZoomIn();
+  },
+  onMapZoomStart: () => {
+    sound.unlock();
+    sound.playRainbow();
+    haptics.trigger('special');
   },
   onToggleUnlockAll: (enabled) => {
     engine.setUnlockAllPreview(enabled);

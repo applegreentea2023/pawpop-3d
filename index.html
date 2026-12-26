@@ -25,7 +25,7 @@
   </head>
   <body>
     <div id="app">
-      <canvas id="game-canvas" aria-label="毛孩泡泡大冒險 3D 遊戲畫面"></canvas>
+      <canvas id="game-canvas" tabindex="-1" aria-label="毛孩泡泡大冒險 3D 遊戲畫面"></canvas>
 
       <!-- Floating screen-projected score & combo popups -->
       <div id="floating-layer" aria-hidden="true"></div>
@@ -165,25 +165,44 @@
         滑鼠／拖拉瞄準・點擊發射・右鍵／空白鍵換波・Q 必殺技・直接撳動物摸摸頭！
       </div>
 
-      <!-- Level Select Dialog -->
-      <dialog id="levels-dialog" class="cute-dialog" closedby="any" aria-labelledby="levels-dialog-title">
+      <!-- Level Select Adventure World Map Dialog -->
+      <dialog id="levels-dialog" class="cute-dialog world-map-dialog" closedby="any" aria-labelledby="levels-dialog-title">
         <div class="dialog-header">
-          <h1 id="levels-dialog-title" class="dialog-title">🗺️ 選擇冒險關卡</h1>
-          <button id="btn-close-levels" type="button" class="close-btn" aria-label="關閉關卡選單">✕</button>
+          <h1 id="levels-dialog-title" class="dialog-title">🗺️ 彩虹泡泡森林・冒險地圖</h1>
+          <button id="btn-close-levels" type="button" class="close-btn" aria-label="關閉關卡地圖">✕</button>
         </div>
-        <div class="mode-shortcut-row">
-          <button id="btn-mode-endless-dlg" type="button" class="btn btn-secondary">♾️ 無盡生存模式</button>
-          <button id="btn-mode-daily-dlg" type="button" class="btn btn-secondary">📅 今日挑戰關</button>
-          <button id="btn-mode-story-dlg" type="button" class="btn btn-ghost">📖 故事圖鑑</button>
+        <div class="world-map-toolbar">
+          <div class="mode-shortcut-row">
+            <button id="btn-mode-endless-dlg" type="button" class="btn btn-secondary">♾️ 無盡生存模式</button>
+            <button id="btn-mode-daily-dlg" type="button" class="btn btn-secondary">📅 今日挑戰關</button>
+            <button id="btn-mode-story-dlg" type="button" class="btn btn-ghost">📖 故事圖鑑</button>
+          </div>
+          <div class="map-toolbar-meta">
+            <span id="map-total-stars" class="coin-chip">⭐ 0 / 27</span>
+            <label class="toggle-label">
+              <input id="chk-unlock-all" type="checkbox" />
+              <span>自由選關</span>
+            </label>
+          </div>
         </div>
-        <div class="preview-toggle-row">
-          <label class="toggle-label">
-            <input id="chk-unlock-all" type="checkbox" />
-            <span>自由選關（全部解鎖預覽）</span>
-          </label>
-          <span class="toggle-note">可以隨時試晒 9 隻小動物同專屬必殺技！</span>
+        <div id="world-map-scroll" class="world-map-scroll">
+          <div id="world-map-stage" class="world-map-stage">
+            <img src="./assets/bg/world-map.jpg" alt="彩虹泡泡森林冒險地圖" class="world-map-img" decoding="async" />
+            <svg id="world-map-paths" class="world-map-paths" viewBox="0 0 1000 562" preserveAspectRatio="none" aria-hidden="true"></svg>
+            <div id="levels-grid" class="world-map-nodes" role="group" aria-label="冒險關卡地圖節點"></div>
+          </div>
+          <div id="map-zoom-flash" class="map-zoom-flash" aria-hidden="true"></div>
         </div>
-        <div id="levels-grid" class="levels-grid"></div>
+        <div id="map-preview-bar" class="map-preview-bar" aria-live="polite">
+          <span id="map-preview-avatar" class="map-preview-avatar" aria-hidden="true">🐱</span>
+          <div class="map-preview-info">
+            <div class="map-preview-head">
+              <strong id="map-preview-title">第 1 關 · 暖暖貓貓咖啡室</strong>
+              <span id="map-preview-skill" class="skill-badge">🐾 肉球大爆炸</span>
+            </div>
+            <div id="map-preview-meta" class="map-preview-meta">橘貓「波波」・撳地圖上嘅小動物即可 Zoom-In 出發！</div>
+          </div>
+        </div>
       </dialog>
 
       <!-- 3D Wardrobe Dialog -->

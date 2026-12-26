@@ -1,8 +1,9 @@
-const CACHE_NAME = 'pawpop-3d-v2';
+const CACHE_NAME = 'pawpop-3d-v3';
 const PRECACHE_URLS = [
   './',
   './index.html',
   './manifest.webmanifest',
+  './assets/bg/world-map.jpg',
   './assets/icons/icon-192.png',
   './assets/icons/icon-512.png',
   './assets/icons/apple-touch-icon.png',

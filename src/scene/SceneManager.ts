@@ -110,6 +110,7 @@ export class SceneManager {
   private hitStopTimer = 0;
   private baseCameraZ = 21.5;
   private cameraCenterY = 0.75;
+  private entryZoomProgress = 1;
   private lastClientW = 0;
   private lastClientH = 0;
   private lastPixelRatio = 0;
@@ -759,6 +760,13 @@ export class SceneManager {
     this.hitStopTimer = Math.max(this.hitStopTimer, seconds);
   }
 
+  public triggerStageZoomIn(): void {
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      return;
+    }
+    this.entryZoomProgress = 0;
+  }
+
   public setPointerParallax(nx: number, ny: number): void {
     this.parallaxTarget.set(nx, ny);
   }
@@ -863,13 +871,17 @@ export class SceneManager {
     const shakeX = (Math.random() - 0.5) * this.shakeStrength * 0.9;
     const shakeY = (Math.random() - 0.5) * this.shakeStrength * 0.9;
 
+    if (this.entryZoomProgress < 1) {
+      this.entryZoomProgress = Math.min(1, this.entryZoomProgress + dt / 0.65);
+    }
+    const zoomFactor = 1 - 0.24 * Math.pow(1 - this.entryZoomProgress, 3);
     const isPortrait = this.camera.aspect < 0.85;
     const pxMult = isPortrait ? 0.22 : 0.62;
     const pyMult = isPortrait ? 0.16 : 0.36;
     this.camera.position.set(
       this.parallaxCurrent.x * pxMult + shakeX,
       this.cameraCenterY - 0.03 + this.parallaxCurrent.y * pyMult + shakeY,
-      this.baseCameraZ
+      this.baseCameraZ * zoomFactor
     );
     this.camera.lookAt(0, this.cameraCenterY, 0);
 
