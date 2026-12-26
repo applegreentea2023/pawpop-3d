@@ -271,9 +271,10 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-window.addEventListener('resize', () => {
-  scene.resize();
-});
+const handleViewportChange = () => scene.resize();
+window.addEventListener('resize', handleViewportChange);
+window.addEventListener('orientationchange', handleViewportChange);
+window.visualViewport?.addEventListener('resize', handleViewportChange);
 
 // Main animation loop (60fps smooth with hit-stop freeze on big explosions)
 let lastTime = performance.now();

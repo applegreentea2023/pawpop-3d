@@ -33,6 +33,22 @@ import { VfxSystem } from './VfxSystem';
 
 export const NEXT_PEDESTAL_WORLD = new THREE.Vector3(2.45, -5.55, 0.25);
 
+export function computeCameraFraming(aspect: number, fovDeg = 38): { cameraZ: number; centerY: number } {
+  const safeAspect = Math.max(0.25, aspect);
+  const vFovRad = (fovDeg * Math.PI) / 180;
+  const tanHalfV = Math.tan(vFovRad / 2);
+  const isPortrait = safeAspect < 0.85;
+  const worldW = isPortrait ? 11.35 : 14.0;
+  const worldH = isPortrait ? 19.6 : 18.2;
+  const centerY = isPortrait ? 1.55 : 0.75;
+  const neededZHeight = worldH / (2 * tanHalfV);
+  const neededZWidth = worldW / (2 * tanHalfV * safeAspect);
+  return {
+    cameraZ: Math.max(neededZHeight, neededZWidth),
+    centerY,
+  };
+}
+
 export class SceneManager {
   private canvas: HTMLCanvasElement;
   private renderer: THREE.WebGLRenderer;
@@ -89,6 +105,11 @@ export class SceneManager {
   private shakeStrength = 0;
   private hitStopTimer = 0;
   private baseCameraZ = 21.5;
+  private cameraCenterY = 0.75;
+  private lastClientW = 0;
+  private lastClientH = 0;
+  private lastPixelRatio = 0;
+  private resizeObserver: ResizeObserver | null = null;
   private elapsed = 0;
 
   private ambientProps: Array<{ mesh: THREE.Object3D; baseY: number; baseX: number; speed: number; phase: number; spin: number }> = [];
@@ -369,6 +390,10 @@ export class SceneManager {
     this.scene.add(this.vfx.group);
 
     this.resize();
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.resize());
+      this.resizeObserver.observe(this.canvas);
+    }
   }
 
   public setTitleShowcase(isTitle: boolean): void {
@@ -714,9 +739,13 @@ export class SceneManager {
   }
 
   public resize(): void {
-    const w = this.canvas.clientWidth || window.innerWidth;
-    const h = this.canvas.clientHeight || window.innerHeight;
+    const rect = this.canvas.getBoundingClientRect();
+    const w = Math.max(1, Math.round(rect.width || this.canvas.clientWidth || window.innerWidth));
+    const h = Math.max(1, Math.round(rect.height || this.canvas.clientHeight || window.innerHeight));
     const pr = Math.min(window.devicePixelRatio || 1, 2);
+    this.lastClientW = w;
+    this.lastClientH = h;
+    this.lastPixelRatio = pr;
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(pr);
@@ -726,18 +755,15 @@ export class SceneManager {
     const aspect = w / Math.max(1, h);
     this.camera.aspect = aspect;
 
-    // Fit taller board (18.2 tall, 14.0 wide) comfortably with HUD clearance
-    const vFovRad = (this.camera.fov * Math.PI) / 180;
-    const neededZHeight = 18.2 / (2 * Math.tan(vFovRad / 2));
-    const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
-    const neededZWidth = 14.0 / (2 * Math.tan(hFovRad / 2));
-    this.baseCameraZ = Math.max(neededZHeight, neededZWidth);
+    const framing = computeCameraFraming(aspect, this.camera.fov);
+    this.baseCameraZ = framing.cameraZ;
+    this.cameraCenterY = framing.centerY;
     this.camera.updateProjectionMatrix();
 
     // Sync clean unshaken/unparallaxed raycast camera for rock-solid aim
     this.raycastCamera.aspect = aspect;
-    this.raycastCamera.position.set(0, 0.72, this.baseCameraZ);
-    this.raycastCamera.lookAt(0, 0.75, 0);
+    this.raycastCamera.position.set(0, this.cameraCenterY - 0.03, this.baseCameraZ);
+    this.raycastCamera.lookAt(0, this.cameraCenterY, 0);
     this.raycastCamera.updateProjectionMatrix();
     this.raycastCamera.updateMatrixWorld(true);
 
@@ -760,7 +786,7 @@ export class SceneManager {
       planeW = planeH * targetAspect;
     }
     this.skyPlane.scale.set(planeW, planeH, 1);
-    this.skyPlane.position.y = 0.72;
+    this.skyPlane.position.y = this.cameraCenterY;
   }
 
   public consumeHitStop(dt: number): boolean {
@@ -772,6 +798,19 @@ export class SceneManager {
   }
 
   public render(dt: number): void {
+    // Self-heal if CSS, iOS address bar, or orientation changed the canvas layout box
+    const rect = this.canvas.getBoundingClientRect();
+    const curW = Math.round(rect.width || this.canvas.clientWidth || window.innerWidth);
+    const curH = Math.round(rect.height || this.canvas.clientHeight || window.innerHeight);
+    const curPr = Math.min(window.devicePixelRatio || 1, 2);
+    if (
+      curW > 0 &&
+      curH > 0 &&
+      (curW !== this.lastClientW || curH !== this.lastClientH || curPr !== this.lastPixelRatio)
+    ) {
+      this.resize();
+    }
+
     this.elapsed += dt;
 
     // Smooth parallax + spring shake
@@ -780,12 +819,15 @@ export class SceneManager {
     const shakeX = (Math.random() - 0.5) * this.shakeStrength * 0.9;
     const shakeY = (Math.random() - 0.5) * this.shakeStrength * 0.9;
 
+    const isPortrait = this.camera.aspect < 0.85;
+    const pxMult = isPortrait ? 0.22 : 0.62;
+    const pyMult = isPortrait ? 0.16 : 0.36;
     this.camera.position.set(
-      this.parallaxCurrent.x * 0.62 + shakeX,
-      0.72 + this.parallaxCurrent.y * 0.36 + shakeY,
+      this.parallaxCurrent.x * pxMult + shakeX,
+      this.cameraCenterY - 0.03 + this.parallaxCurrent.y * pyMult + shakeY,
       this.baseCameraZ
     );
-    this.camera.lookAt(0, 0.75, 0);
+    this.camera.lookAt(0, this.cameraCenterY, 0);
 
     // Smooth ceiling drop lerp + "震啊震啊" imminent-drop tremble!
     this.currentCeilingY += (this.targetCeilingY - this.currentCeilingY) * Math.min(1, dt * 10);
@@ -895,6 +937,7 @@ export class SceneManager {
   }
 
   public dispose(): void {
+    this.resizeObserver?.disconnect();
     this.animalRig?.dispose();
     this.renderer.dispose();
   }

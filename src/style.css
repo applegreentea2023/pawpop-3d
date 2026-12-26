@@ -30,11 +30,23 @@ body {
   -webkit-user-select: none;
 }
 
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
 #app {
-  position: relative;
+  position: fixed;
+  inset: 0;
   width: 100dvw;
   height: 100dvh;
   overflow: hidden;
+  container: app / inline-size;
 }
 
 #game-canvas {
@@ -308,7 +320,7 @@ body {
   top: 0;
   left: 0;
   right: 0;
-  padding: max(10px, env(safe-area-inset-top)) clamp(10px, 2vw, 22px) 8px;
+  padding: max(10px, env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px)) 8px max(10px, env(safe-area-inset-left, 0px));
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -836,16 +848,111 @@ dialog::backdrop {
   flex-wrap: wrap;
 }
 
-@media (max-width: 720px) {
+@container app (inline-size <= 44rem) {
+  .hud {
+    padding: max(6px, env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-right, 0px)) 4px max(8px, env(safe-area-inset-left, 0px));
+    row-gap: 6px;
+    column-gap: 6px;
+  }
+  .hud-left {
+    order: 1;
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+  .hud-right {
+    order: 2;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .hud-center {
+    order: 3;
+    width: 100%;
+    justify-content: center;
+    gap: 6px;
+  }
+  .stage-pill {
+    padding: 4px 10px 4px 5px;
+    gap: 6px;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+  .stage-meta {
+    min-inline-size: 0;
+  }
+  .stage-emoji {
+    width: 30px;
+    height: 30px;
+  }
+  .stage-title {
+    font-size: 0.74rem;
+    line-height: 1.1;
+  }
+  .stage-sub {
+    font-size: 0.65rem;
+  }
+  .score-pill,
+  .drop-pill {
+    padding: 3px 10px;
+    gap: 6px;
+  }
+  .drop-pip {
+    width: 7px;
+    height: 7px;
+  }
+  .icon-btn {
+    width: 34px;
+    height: 34px;
+    font-size: 0.92rem;
+    position: relative;
+  }
+  .ceiling-warn-banner {
+    top: clamp(92px, 13.5dvh, 118px);
+    padding: 6px 14px;
+    font-size: 0.82rem;
+  }
+  .skill-dock {
+    right: max(10px, env(safe-area-inset-right, 0px));
+    bottom: max(10px, env(safe-area-inset-bottom, 0px));
+    gap: 3px;
+  }
+  .skill-btn {
+    width: 64px;
+    height: 64px;
+  }
+  .skill-icon {
+    font-size: 1.45rem;
+  }
+  .skill-pct {
+    font-size: 0.7rem;
+  }
+  .skill-caption {
+    padding: 2px 8px;
+  }
+  .skill-caption strong {
+    font-size: 0.68rem;
+  }
+  .skill-caption span {
+    display: none;
+  }
   .control-hint {
     display: none;
   }
-  .skill-btn {
-    width: 74px;
-    height: 74px;
+}
+
+@media (pointer: coarse) {
+  .icon-btn {
+    position: relative;
   }
-  .skill-icon {
-    font-size: 1.65rem;
+  .icon-btn::after {
+    content: '';
+    position: absolute;
+    inset: -5px;
+  }
+}
+
+@media (max-width: 720px) {
+  .control-hint {
+    display: none;
   }
 }
 
