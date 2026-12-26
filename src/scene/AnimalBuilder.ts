@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { AccessoryId, AnimalId, AnimalMood } from '../game/types';
+import { buildSpriteAnimal } from './SpriteAnimalBuilder';
 
 export interface AnimalRig {
   root: THREE.Group;
@@ -103,7 +104,7 @@ const gltfLoader = new GLTFLoader();
 const gltfCache = new Map<AnimalId, Promise<GLTF>>();
 const accCache = new Map<string, Promise<GLTF>>();
 
-function loadAccessoryGltf(accId: Exclude<AccessoryId, 'none'>): Promise<GLTF> {
+export function loadAccessoryGltf(accId: Exclude<AccessoryId, 'none'>): Promise<GLTF> {
   const existing = accCache.get(accId);
   if (existing) return existing;
   const promise = new Promise<GLTF>((resolve, reject) => {
@@ -191,7 +192,7 @@ function getPlushFurNormalMap(): THREE.CanvasTexture {
 }
 
 let sharedShadowTex: THREE.CanvasTexture | null = null;
-function getContactShadowTexture(): THREE.CanvasTexture {
+export function getContactShadowTexture(): THREE.CanvasTexture {
   if (sharedShadowTex) return sharedShadowTex;
   const canvas = document.createElement('canvas');
   canvas.width = 128;
@@ -207,7 +208,7 @@ function getContactShadowTexture(): THREE.CanvasTexture {
   return sharedShadowTex;
 }
 
-function createStarGeometry(): THREE.ShapeGeometry {
+export function createStarGeometry(): THREE.ShapeGeometry {
   const s = new THREE.Shape();
   const points = 5;
   const outerR = 0.14;
@@ -224,7 +225,7 @@ function createStarGeometry(): THREE.ShapeGeometry {
   return new THREE.ShapeGeometry(s);
 }
 
-function createHeartGeometry(): THREE.ShapeGeometry {
+export function createHeartGeometry(): THREE.ShapeGeometry {
   const s = new THREE.Shape();
   s.moveTo(0, -0.1);
   s.bezierCurveTo(-0.18, 0.02, -0.16, 0.19, 0, 0.08);
@@ -252,6 +253,11 @@ const MOOD_TO_CLIP: Record<AnimalMood, string> = {
 };
 
 export function buildAnimal(animalId: AnimalId): AnimalRig {
+  // Plan C prototype: 2.5D high-res multi-pose AI sprite rig for Cat #1 only!
+  if (animalId === 'cat') {
+    return buildSpriteAnimal('cat');
+  }
+
   const root = new THREE.Group();
   const body = new THREE.Group();
   const head = new THREE.Group();
