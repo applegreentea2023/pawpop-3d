@@ -108,6 +108,8 @@ export class HudController {
   private ceilingWarnBanner = document.getElementById('ceiling-warn-banner')!;
   private btnMute = document.getElementById('btn-mute')!;
   private btnBgm = document.getElementById('btn-bgm')!;
+  private btnTitleMute = document.getElementById('btn-title-mute')!;
+  private btnTitleBgm = document.getElementById('btn-title-bgm')!;
   private btnHaptics = document.getElementById('btn-haptics')!;
 
   private introCutscene = document.getElementById('intro-cutscene')!;
@@ -259,6 +261,12 @@ export class HudController {
       this.handlers.onToggleMute();
     });
     this.btnBgm.addEventListener('click', () => {
+      this.handlers.onToggleBgm();
+    });
+    this.btnTitleMute.addEventListener('click', () => {
+      this.handlers.onToggleMute();
+    });
+    this.btnTitleBgm.addEventListener('click', () => {
       this.handlers.onToggleBgm();
     });
     document.getElementById('btn-swap-mobile')!.addEventListener('click', () => {
@@ -680,9 +688,13 @@ export class HudController {
     this.hudDropLabel.textContent = snap.mode === 'endless' ? '下波' : '天花板';
     this.btnMute.textContent = snap.muted ? '🔇' : '🔊';
     this.btnMute.classList.toggle('muted', snap.muted);
+    this.btnTitleMute.textContent = snap.muted ? '🔇' : '🔊';
+    this.btnTitleMute.classList.toggle('muted', snap.muted);
     const bgmOff = snap.muted || snap.bgmMuted;
     this.btnBgm.textContent = bgmOff ? '🔕' : '🎵';
     this.btnBgm.classList.toggle('muted', bgmOff);
+    this.btnTitleBgm.textContent = bgmOff ? '🔕' : '🎵';
+    this.btnTitleBgm.classList.toggle('muted', bgmOff);
     this.btnHaptics.classList.toggle('muted', !snap.hapticsEnabled);
 
     // Fever meter & rainbow active state

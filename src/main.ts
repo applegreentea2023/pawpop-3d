@@ -236,6 +236,7 @@ const engine = new GameEngine({
   onHudUpdate: (snapshot) => {
     scene.setTitleShowcase(snapshot.phase === 'title');
     scene.setCeilingWarning(snapshot.phase === 'playing' ? snapshot.shotsUntilDrop : 99);
+    sound.setBgmTheme(snapshot.phase === 'title' ? 'title' : snapshot.animalId);
     sound.setDangerMode(snapshot.phase === 'playing' && snapshot.inDanger);
     hud.update(snapshot);
     if (snapshot.phase === 'playing' && pendingIntroLevelKey) {
@@ -253,6 +254,23 @@ sound.setMuted(initialSave.muted);
 sound.setBgmMuted(initialSave.bgmMuted);
 haptics.setEnabled(initialSave.hapticsEnabled);
 engine.bootTitle();
+sound.setBgmTheme('title');
+sound.unlock();
+
+// Guarantee Title Screen BGM begins effortlessly on first gesture if autoplay is gated
+const unlockOnFirstGesture = () => {
+  sound.unlock();
+  if (sound.isAudioRunning()) {
+    window.removeEventListener('pointerdown', unlockOnFirstGesture, true);
+    window.removeEventListener('keydown', unlockOnFirstGesture, true);
+    window.removeEventListener('touchstart', unlockOnFirstGesture, true);
+  }
+};
+if (!sound.isAudioRunning()) {
+  window.addEventListener('pointerdown', unlockOnFirstGesture, { capture: true, passive: true });
+  window.addEventListener('keydown', unlockOnFirstGesture, { capture: true, passive: true });
+  window.addEventListener('touchstart', unlockOnFirstGesture, { capture: true, passive: true });
+}
 
 // Register offline PWA Service Worker in production builds
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

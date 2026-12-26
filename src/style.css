@@ -123,6 +123,15 @@ p {
   backdrop-filter: blur(4px);
 }
 
+.title-audio-controls {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top, 0px));
+  right: max(14px, env(safe-area-inset-right, 0px));
+  display: flex;
+  gap: 8px;
+  z-index: 25;
+}
+
 .title-card {
   width: min(92dvw, 520px);
   padding: clamp(24px, 4vw, 38px) clamp(20px, 4vw, 36px);
