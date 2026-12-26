@@ -369,6 +369,7 @@ window.visualViewport?.addEventListener('resize', handleViewportChange);
 // Main animation loop (60fps smooth with hit-stop freeze on big explosions)
 let lastTime = performance.now();
 const loop = (now: number) => {
+  requestAnimationFrame(loop);
   const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
   lastTime = now;
 
@@ -376,6 +377,5 @@ const loop = (now: number) => {
     engine.update(dt);
   }
   scene.render(dt);
-  requestAnimationFrame(loop);
 };
 requestAnimationFrame(loop);

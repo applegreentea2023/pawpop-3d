@@ -1,6 +1,6 @@
 import { LEVELS } from '../game/levels';
 import { ACCESSORIES, STORY_EPILOGUE, STORY_PROLOGUE } from '../game/modes';
-import type { AccessoryId, AnimalId, FloatingTextEvent, HudSnapshot } from '../game/types';
+import type { AccessoryId, AnimalId, FloatingTextEvent, GamePhase, HudSnapshot } from '../game/types';
 import { getAnimalCutout } from '../scene/ChromaCutout';
 
 export interface HudHandlers {
@@ -42,8 +42,32 @@ function supportsTopLayerExit(): boolean {
   return Boolean(window.CSS?.supports?.('overlay', 'auto')) && canTransitionDisplay();
 }
 
+const dialogCloseTokens = new WeakMap<HTMLDialogElement, number>();
+
+export function resolveSecondaryDialogCloseAction(
+  phase: GamePhase | undefined,
+  anySecondaryDialogOpen: boolean,
+  resultDialogOpen: boolean
+): 'resume' | 'reopen-result' | 'none' {
+  if (anySecondaryDialogOpen) return 'none';
+  if (phase === 'paused') return 'resume';
+  if ((phase === 'won' || phase === 'lost') && !resultDialogOpen) return 'reopen-result';
+  return 'none';
+}
+
+function openTopLayer(dialog: HTMLDialogElement): void {
+  const nextToken = (dialogCloseTokens.get(dialog) ?? 0) + 1;
+  dialogCloseTokens.set(dialog, nextToken);
+  dialog.removeAttribute('data-closing');
+  if (!dialog.open) {
+    dialog.showModal();
+  }
+}
+
 async function closeTopLayer(dialog: HTMLDialogElement): Promise<void> {
   if (!dialog.open) return;
+  const myToken = (dialogCloseTokens.get(dialog) ?? 0) + 1;
+  dialogCloseTokens.set(dialog, myToken);
   if (!supportsTopLayerExit()) {
     dialog.setAttribute('data-closing', '');
     const anims = dialog.getAnimations({ subtree: true });
@@ -53,7 +77,7 @@ async function closeTopLayer(dialog: HTMLDialogElement): Promise<void> {
         new Promise((r) => setTimeout(r, 400)),
       ]);
     }
-    if (!dialog.hasAttribute('data-closing')) return;
+    if (dialogCloseTokens.get(dialog) !== myToken || !dialog.hasAttribute('data-closing')) return;
     dialog.removeAttribute('data-closing');
   }
   dialog.close();
@@ -203,12 +227,12 @@ export class HudController {
       void closeTopLayer(this.storyDialog);
     });
     document.getElementById('btn-mode-endless-dlg')!.addEventListener('click', () => {
-      void closeTopLayer(this.levelsDialog);
       this.handlers.onStartEndless();
+      void closeTopLayer(this.levelsDialog);
     });
     document.getElementById('btn-mode-daily-dlg')!.addEventListener('click', () => {
-      void closeTopLayer(this.levelsDialog);
       this.handlers.onStartDaily();
+      void closeTopLayer(this.levelsDialog);
     });
     document.getElementById('btn-mode-story-dlg')!.addEventListener('click', () => {
       void closeTopLayer(this.levelsDialog);
@@ -239,13 +263,23 @@ export class HudController {
 
     const onDialogClose = (dlg: HTMLDialogElement) => {
       dlg.returnValue = '';
-      if (!this.isModalOpen() && this.latestSnapshot?.phase === 'paused') {
+      const action = resolveSecondaryDialogCloseAction(
+        this.latestSnapshot?.phase,
+        this.hasSecondaryDialogOpen(),
+        this.resultDialog.open
+      );
+      if (action === 'resume') {
         this.handlers.onPauseChanged(false);
+      } else if (action === 'reopen-result' && this.latestSnapshot) {
+        this.showResultDialog(this.latestSnapshot);
       }
     };
     this.levelsDialog.addEventListener('close', () => onDialogClose(this.levelsDialog));
     this.wardrobeDialog.addEventListener('close', () => onDialogClose(this.wardrobeDialog));
     this.storyDialog.addEventListener('close', () => onDialogClose(this.storyDialog));
+    this.resultDialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+    });
 
     this.btnResultNext.addEventListener('click', () => {
       void closeTopLayer(this.resultDialog);
@@ -287,11 +321,13 @@ export class HudController {
     }
   }
 
+  private hasSecondaryDialogOpen(): boolean {
+    return this.levelsDialog.open || this.wardrobeDialog.open || this.storyDialog.open;
+  }
+
   public isModalOpen(): boolean {
     return (
-      this.levelsDialog.open ||
-      this.wardrobeDialog.open ||
-      this.storyDialog.open ||
+      this.hasSecondaryDialogOpen() ||
       this.resultDialog.open ||
       !this.introCutscene.classList.contains('hidden')
     );
@@ -320,6 +356,9 @@ export class HudController {
     if (!this.introCutscene.classList.contains('hidden')) {
       this.introCutscene.classList.add('hidden');
       this.handlers.onDismissIntro();
+      if (!this.hasSecondaryDialogOpen() && !this.resultDialog.open && this.latestSnapshot?.phase === 'paused') {
+        this.handlers.onPauseChanged(false);
+      }
     }
   }
 
@@ -333,9 +372,7 @@ export class HudController {
       this.handlers.onPauseChanged(true);
     }
     this.renderLevelsGrid(this.latestSnapshot);
-    if (!this.levelsDialog.open) {
-      this.levelsDialog.showModal();
-    }
+    openTopLayer(this.levelsDialog);
   }
 
   public openWardrobeDialog(): void {
@@ -344,9 +381,7 @@ export class HudController {
       this.handlers.onPauseChanged(true);
     }
     this.renderWardrobeGrid(this.latestSnapshot);
-    if (!this.wardrobeDialog.open) {
-      this.wardrobeDialog.showModal();
-    }
+    openTopLayer(this.wardrobeDialog);
   }
 
   public openStoryDialog(): void {
@@ -380,9 +415,7 @@ export class HudController {
       epi.textContent = `🎉 終章彩蛋：${STORY_EPILOGUE}`;
       this.storyChapters.appendChild(epi);
     }
-    if (!this.storyDialog.open) {
-      this.storyDialog.showModal();
-    }
+    openTopLayer(this.storyDialog);
   }
 
   public toggleLevelsDialog(): void {
@@ -454,8 +487,8 @@ export class HudController {
       }
       if (unlocked) {
         card.addEventListener('click', () => {
-          void closeTopLayer(this.levelsDialog);
           this.handlers.onSelectLevel(lvl.id);
+          void closeTopLayer(this.levelsDialog);
         });
       }
       this.levelsGrid.appendChild(card);
@@ -521,7 +554,7 @@ export class HudController {
     this.skillRing.style.strokeDashoffset = `${offset}`;
     const canCast = snap.skillCharge >= 100 || snap.armedUltimate;
     this.btnSkill.disabled = !canCast || snap.phase !== 'playing';
-    this.btnSkill.classList.toggle('ready', snap.skillCharge >= 100 && !snap.armedUltimate);
+    this.btnSkill.classList.toggle('ready', snap.phase === 'playing' && snap.skillCharge >= 100 && !snap.armedUltimate);
     this.btnSkill.classList.toggle('armed', snap.armedUltimate);
 
     if (snap.armedUltimate) {
@@ -569,9 +602,7 @@ export class HudController {
     this.statBonusBox.classList.toggle('hidden', !won);
     this.btnResultNext.classList.toggle('hidden', !(won && snap.hasNextLevel));
 
-    if (!this.resultDialog.open) {
-      this.resultDialog.showModal();
-    }
+    openTopLayer(this.resultDialog);
   }
 
   private animateScore(target: number): void {
