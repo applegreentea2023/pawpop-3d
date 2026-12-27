@@ -1,5 +1,5 @@
-const CACHE_PREFIX = 'pawpop-3d-';
-const CACHE_NAME = 'pawpop-3d-v11';
+const CACHE_PREFIX = 'pawpop-3d-sub-';
+const CACHE_NAME = 'pawpop-3d-sub-v1';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -29,9 +29,6 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET' || !req.url.startsWith(self.location.origin)) return;
-  const url = new URL(req.url);
-  const sub25dBase = new URL('./2.5d/', self.registration.scope).pathname;
-  if (url.pathname === sub25dBase.slice(0, -1) || url.pathname.startsWith(sub25dBase)) return;
 
   // Network-first for HTML navigations so updates land right away
   if (req.mode === 'navigate') {
