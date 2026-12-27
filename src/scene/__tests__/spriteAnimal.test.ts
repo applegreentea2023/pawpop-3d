@@ -67,7 +67,7 @@ describe('SpriteAnimalBuilder helpers', () => {
     expect(feverPoses).toEqual(new Set(['happy', 'wave', 'cast']));
   });
 
-  it('defines sane per-species sprite config for all 9 animals and enables the 6 verified sprites', () => {
+  it('defines sane per-species sprite config for all 9 animals and enables all 9 sprites', () => {
     const allIds: AnimalId[] = [
       'cat',
       'dog',
@@ -89,11 +89,14 @@ describe('SpriteAnimalBuilder helpers', () => {
     }
     expect(Array.from(SPRITE_ENABLED_ANIMALS).sort()).toEqual([
       'bunny',
+      'capybara',
       'cat',
       'dog',
+      'fox',
       'owl',
       'panda',
       'penguin',
+      'snake',
     ]);
   });
 });

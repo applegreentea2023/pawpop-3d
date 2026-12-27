@@ -258,12 +258,14 @@ export const SPRITE_ENABLED_ANIMALS = new Set<AnimalId>([
   'bunny',
   'panda',
   'penguin',
+  'snake',
+  'capybara',
+  'fox',
   'owl',
 ]);
 
 export function buildAnimal(animalId: AnimalId): AnimalRig {
-  // 2.5D studio multi-pose AI sprite rigs for all verified animals;
-  // remaining animals (snake, capybara, fox) fall back cleanly to 3D GLB until sprites are generated.
+  // 2.5D studio multi-pose AI sprite rigs for all 9 animal companions!
   if (SPRITE_ENABLED_ANIMALS.has(animalId)) {
     return buildSpriteAnimal(animalId);
   }

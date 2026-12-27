@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'pawpop-25d-';
-const CACHE_NAME = 'pawpop-25d-v2';
+const CACHE_NAME = 'pawpop-25d-v3';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -20,7 +20,11 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(
+        keys
+          .filter((k) => k !== CACHE_NAME && !k.startsWith('pawpop-3d-sub-'))
+          .map((k) => caches.delete(k))
+      )
     )
   );
   self.clients.claim();
@@ -29,6 +33,17 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET' || !req.url.startsWith(self.location.origin)) return;
+  const url = new URL(req.url);
+  const sub3dBase = new URL('./3d/', self.registration.scope).pathname;
+  const sub25dBase = new URL('./2.5d/', self.registration.scope).pathname;
+  if (
+    url.pathname === sub3dBase.slice(0, -1) ||
+    url.pathname.startsWith(sub3dBase) ||
+    url.pathname === sub25dBase.slice(0, -1) ||
+    url.pathname.startsWith(sub25dBase)
+  ) {
+    return;
+  }
 
   // Network-first for HTML navigations so updates land right away
   if (req.mode === 'navigate') {
