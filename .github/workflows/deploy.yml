@@ -1,8 +1,8 @@
-name: Deploy PawPop 3D to GitHub Pages
+name: Deploy PawPop 3D & 2.5D to GitHub Pages
 
 on:
   push:
-    branches: ['main']
+    branches: ['main', '2.5d-characters']
   workflow_dispatch:
 
 permissions:
@@ -18,25 +18,56 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout 3D edition (main)
         uses: actions/checkout@v4
+        with:
+          ref: main
+          path: edition-3d
+
+      - name: Checkout 2.5D edition (2.5d-characters)
+        uses: actions/checkout@v4
+        with:
+          ref: 2.5d-characters
+          path: edition-25d
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
           cache: 'npm'
-      - name: Install dependencies
-        run: npm ci
-      - name: Run unit tests
-        run: npm test
-      - name: Build production bundle
-        run: npm run build
+          cache-dependency-path: |
+            edition-3d/package-lock.json
+            edition-25d/package-lock.json
+
+      - name: Install, test, and build 3D edition (main)
+        working-directory: edition-3d
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+      - name: Install, test, and build 2.5D edition (2.5d-characters)
+        working-directory: edition-25d
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+      - name: Assemble dual-edition Pages artifact
+        run: |
+          rm -rf site
+          mkdir -p site/2.5d
+          cp -R edition-3d/dist/. site/
+          cp -R edition-25d/dist/. site/2.5d/
+          touch site/.nojekyll
+
       - name: Setup Pages
         uses: actions/configure-pages@v5
+
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: './dist'
+          path: './site'
 
   deploy:
     environment:
