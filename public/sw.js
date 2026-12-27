@@ -1,4 +1,5 @@
-const CACHE_NAME = 'pawpop-3d-v6';
+const CACHE_PREFIX = 'pawpop-25d-';
+const CACHE_NAME = 'pawpop-25d-v1';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -19,7 +20,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME).map((k) => caches.delete(k)))
     )
   );
   self.clients.claim();

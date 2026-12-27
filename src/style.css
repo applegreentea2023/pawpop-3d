@@ -323,6 +323,13 @@ p {
   box-shadow: 0 3px 0 rgba(160, 120, 155, 0.25);
 }
 
+.version-switch-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
 /* In-Game HUD */
 .hud {
   position: absolute;
