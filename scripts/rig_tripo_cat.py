@@ -214,14 +214,21 @@ def measure_mesh_landmarks(obj):
     return crown_z, eye_front_y
 
 
-def add_bone(edit_bones, name, head, tail, parent=None, use_deform=True):
+def add_bone(edit_bones, name, head, tail, parent=None, use_deform=True, align_fwd=True):
     b = edit_bones.new(name)
     b.head = Vector(head)
     b.tail = Vector(tail)
-    b.roll = 0.0
+    if (b.tail - b.head).length < 0.02:
+        b.tail = b.head + Vector((0, 0, 0.08))
+    b.use_connect = False
     b.use_deform = use_deform
     if parent is not None:
         b.parent = parent
+    if align_fwd:
+        # Match build_animals.py: local +Y = bone length (UP), local +Z = camera-forward (-Y world), local +X = right!
+        b.align_roll(Vector((0, -1, 0)))
+    else:
+        b.roll = 0.0
     return b
 
 
@@ -256,9 +263,9 @@ def build_cat_armature(crown_z, eye_front_y):
     t1 = add_bone(eb, "tail_1", (0.22, 0.24, 0.36), (0.44, 0.34, 0.56), parent=hips)
     add_bone(eb, "tail_2", (0.44, 0.34, 0.56), (0.56, 0.30, 0.76), parent=t1)
 
-    # Identity-oriented wearable sockets (+Z in Blender -> +Y up in Three.js, roll=0 -> quat [0,0,0,1])
-    add_bone(eb, "hat_socket", (0.0, -0.02, crown_z - 0.02), (0.0, -0.02, crown_z + 0.18), parent=head, use_deform=False)
-    add_bone(eb, "glasses_socket", (0.0, eye_front_y - 0.03, 1.37), (0.0, eye_front_y - 0.03, 1.57), parent=head, use_deform=False)
+    # Identity-oriented wearable sockets (roll=0 -> quat [0,0,0,1] in Three.js)
+    add_bone(eb, "hat_socket", (0.0, -0.02, crown_z - 0.02), (0.0, -0.02, crown_z + 0.18), parent=head, use_deform=False, align_fwd=False)
+    add_bone(eb, "glasses_socket", (0.0, eye_front_y - 0.03, 1.37), (0.0, eye_front_y - 0.03, 1.57), parent=head, use_deform=False, align_fwd=False)
 
     bpy.ops.object.mode_set(mode="OBJECT")
     return arm
@@ -306,14 +313,14 @@ def skin_and_protect_face(mesh_obj, arm):
         w_spine = smoothstep(0.42, 0.56, z) * (1.0 - smoothstep(0.76, 0.92, z))
         w_hips = (1.0 - smoothstep(0.42, 0.58, z)) * smoothstep(0.18, 0.30, z)
 
-        # Short legs below hips
-        leg_mask = 1.0 - smoothstep(0.20, 0.34, z)
+        # Short legs below hips (widened up to z=0.36 so kicks/taps move whole stubby legs cleanly!)
+        leg_mask = 1.0 - smoothstep(0.22, 0.36, z)
         w_leg_l = leg_mask * (1.0 - smoothstep(-0.04, 0.04, x))
         w_leg_r = leg_mask * smoothstep(-0.04, 0.04, x)
 
-        # Soft ear tip sway strictly on outer upper triangles (keeps forehead/face 100% rigid!)
-        ear_l_mask = smoothstep(1.68, 1.80, z) * smoothstep(-0.28, -0.38, x)
-        ear_r_mask = smoothstep(1.70, 1.82, z) * smoothstep(0.24, 0.34, x)
+        # Smooth symmetric ear-tip sway (starts softly at z=1.58..1.74 so ZERO crumpled kink!)
+        ear_l_mask = smoothstep(1.58, 1.74, z) * smoothstep(-0.22, -0.34, x)
+        ear_r_mask = smoothstep(1.60, 1.76, z) * smoothstep(0.18, 0.30, x)
         w_ear_l = ear_l_mask * 0.65
         w_ear_r = ear_r_mask * 0.65
         w_head = max(0.0, w_head * (1.0 - max(w_ear_l, w_ear_r)))
@@ -327,19 +334,21 @@ def skin_and_protect_face(mesh_obj, arm):
         w_tail_1 = t_mask * (1.0 - t_hi)
         w_tail_2 = t_mask * t_hi
 
-        # Left arm (viewer-left, relaxed down): strictly outside torso x < -0.33
+        # Left arm (viewer-left, relaxed down): starts smoothly from shoulder |x|>0.26
         d_al = point_seg_dist(p, arm_l_a, arm_l_b)
-        al_mask = smoothstep(-0.32, -0.44, x) * (1.0 - smoothstep(0.92, 1.04, z)) * (1.0 - smoothstep(0.14, 0.24, d_al))
+        al_mask = smoothstep(-0.26, -0.38, x) * (1.0 - smoothstep(0.92, 1.04, z)) * (1.0 - smoothstep(0.15, 0.26, d_al))
         w_arm_l = al_mask * (1.0 - t_mask)
 
-        # Right arm (viewer-right, raised waving): strictly outside face/belly x > 0.36
+        # Right arm (viewer-right, raised waving): protect merged paw-to-cheek bridge!
         d_ar = point_seg_dist(p, arm_r_a, arm_r_b)
+        protect_cheek = smoothstep(1.06, 1.15, z)
         ar_mask = (
-            smoothstep(0.36, 0.48, x)
+            smoothstep(0.32, 0.44, x)
             * smoothstep(0.68, 0.80, z)
-            * (1.0 - smoothstep(1.26, 1.38, z))
-            * (1.0 - smoothstep(0.14, 0.24, d_ar))
+            * (1.0 - smoothstep(1.10, 1.18, z))
+            * (1.0 - smoothstep(0.16, 0.28, d_ar))
             * (1.0 - smoothstep(0.10, 0.20, y))
+            * (1.0 - protect_cheek)
         )
         w_arm_r = ar_mask * (1.0 - t_mask)
 
@@ -374,200 +383,289 @@ def skin_and_protect_face(mesh_obj, arm):
 
 
 def build_17_animations(arm):
-    """Bake 17 gentle, charming PawPop NLA clips tailored to Tripo cat's raised-right-paw rest pose."""
+    """Bake 17 lively, expressive PawPop NLA clips on verified local axes (loc: X=side, Y=hop, Z=fwd; rot: X=pitch, Y=yaw, Z=tilt; scale.Y=height!)."""
     arm.animation_data_create()
 
-    def make_clip(name, duration_frames, fn):
-        action = bpy.data.actions.new(name=name)
-        arm.animation_data.action = action
+    def make_clip(name, n_frames, pose_fn, step=2):
         reset_pose(arm)
-        fn(duration_frames)
+        action = bpy.data.actions.new(name=name)
+        action.use_fake_user = True
+        arm.animation_data.action = action
+        frames = list(range(1, n_frames + 1, step))
+        if frames[-1] != n_frames:
+            frames.append(n_frames)
+        for f in frames:
+            u = (f - 1) / max(1, n_frames - 1)
+            pose_fn(f, u)
         track = arm.animation_data.nla_tracks.new()
         track.name = name
-        track.strips.new(name=name, start=1, action=action)
-        track.mute = True
+        track.mute = False
+        strip = track.strips.new(name=name, start=1, action=action)
+        strip.name = name
         arm.animation_data.action = None
 
     def k(b, f, rot=(0, 0, 0), loc=(0, 0, 0), scale=(1, 1, 1)):
         set_key(arm, b, f, rot=rot, loc=loc, scale=scale)
 
-    def anim_idle(n):
-        for f, p in [(1, 0), (19, 1), (37, 0), (55, -1), (72, 0)]:
-            k("hips", f, loc=(0, 0, 0.02 * p), scale=(1.0 - 0.015 * p, 1.0 - 0.015 * p, 1.0 + 0.02 * p))
-            k("spine", f, rot=(0.02 * p, 0, 0))
-            k("chest", f, rot=(0.02 * p, 0, 0.015 * p))
-            k("head", f, rot=(-0.03 * p, 0, 0.045 * p))
-            k("arm_L", f, rot=(0, 0, -0.05 * p))
-            k("arm_R", f, rot=(0, 0, 0.08 * p))  # gentle idle paw wave!
-            k("tail_1", f, rot=(0.04 * p, 0, 0.16 * p))
-            k("tail_2", f, rot=(0, 0, 0.22 * p))
-            k("ear_L", f, rot=(0, 0, 0.05 * p))
-            k("ear_R", f, rot=(0, 0, -0.05 * p))
+    def anim_idle(f, u):
+        t = u * 2.0 * math.pi
+        br = math.sin(t)
+        sw = math.sin(t)
+        sw2 = math.sin(t * 2.0)
+        k("hips", f, loc=(sw * 0.035, abs(br) * 0.03, 0), rot=(0, sw * 0.06, -sw * 0.06))
+        k("spine", f, rot=(br * 0.05, 0, sw * 0.06), scale=(1.0 - br * 0.03, 1.0 + br * 0.045, 1.0 - br * 0.03))
+        k("chest", f, rot=(-br * 0.04, sw * 0.07, sw * 0.04))
+        k("head", f, rot=(math.sin(t - 0.5) * 0.07, math.sin(t - 0.3) * 0.16, math.sin(t - 0.6) * 0.10))
+        k("arm_L", f, rot=(math.sin(t - 0.3) * 0.08, 0, -0.10 - br * 0.14))
+        k("arm_R", f, rot=(math.sin(t * 2.0) * 0.10, 0, sw2 * 0.22))
+        k("leg_L", f, rot=(sw * 0.08, 0, -abs(sw) * 0.04))
+        k("leg_R", f, rot=(-sw * 0.08, 0, abs(sw) * 0.04))
+        k("ear_L", f, rot=(br * 0.06, 0, 0.12 * math.sin(t - 0.4)))
+        k("ear_R", f, rot=(br * 0.06, 0, -0.12 * math.sin(t - 0.4)))
+        k("tail_1", f, rot=(0, sw2 * 0.32, sw * 0.18))
+        k("tail_2", f, rot=(0, math.sin(t * 2.0 - 0.6) * 0.36, math.sin(t - 0.5) * 0.20))
 
-    def anim_wave(n):
-        for f, s in [(1, 0), (10, 1), (20, -1), (30, 1), (40, -1), (50, 0)]:
-            k("hips", f, loc=(0, 0, 0.025 * abs(s)))
-            k("chest", f, rot=(0, 0, -0.03 * s))
-            k("head", f, rot=(0.04, 0, 0.07 * s))
-            k("arm_R", f, rot=(0.08 * s, 0, 0.24 * s))  # enthusiastic waving!
-            k("arm_L", f, rot=(0, 0, -0.06))
-            k("tail_1", f, rot=(0, 0, 0.22 * s))
-            k("tail_2", f, rot=(0, 0, 0.28 * s))
+    def anim_wave(f, u):
+        t = u * 2.0 * math.pi
+        env = math.sin(u * math.pi)
+        w = math.sin(t * 3.0)
+        wl = math.sin(t * 3.0 - 0.5)
+        k("hips", f, loc=(-0.04 * env + w * 0.02, abs(w) * 0.04 * env, 0), rot=(0, 0, -0.05 * env))
+        k("spine", f, rot=(-0.04 * env, 0.08 * env, -0.08 * env), scale=(1.0 - env * 0.02, 1.0 + env * 0.04, 1.0 - env * 0.02))
+        k("head", f, rot=(-0.06 * env, w * 0.16, 0.20 * env + w * 0.06))
+        k("arm_R", f, rot=(w * 0.08, 0, 0.20 * w))
+        k("arm_L", f, rot=(0, 0, -0.18 * env - wl * 0.10))
+        k("leg_L", f, rot=(wl * 0.08 * env, 0, 0))
+        k("leg_R", f, rot=(-wl * 0.08 * env, 0, 0))
+        k("ear_L", f, rot=(0, 0, wl * 0.14))
+        k("ear_R", f, rot=(0, 0, -wl * 0.14))
+        k("tail_1", f, rot=(0, w * 0.38, w * 0.18))
+        k("tail_2", f, rot=(0, wl * 0.40, 0))
 
-    def anim_look(n):
-        for f, yaw in [(1, 0), (16, -0.22), (34, -0.18), (52, 0.22), (70, 0.18), (84, 0)]:
-            k("head", f, rot=(0.02, 0, yaw))
-            k("chest", f, rot=(0, 0, yaw * 0.25))
-            k("arm_R", f, rot=(0, 0, 0.06 * math.sin(f * 0.12)))
-            k("tail_1", f, rot=(0, 0, -yaw * 0.5))
-            k("ear_L", f, rot=(0, 0, 0.06 if yaw < 0 else -0.02))
-            k("ear_R", f, rot=(0, 0, -0.06 if yaw > 0 else 0.02))
+    def anim_look(f, u):
+        t = u * 2.0 * math.pi
+        g = math.sin(t)
+        gl = math.sin(t - 0.5)
+        k("hips", f, loc=(g * 0.04, abs(g) * 0.02, 0))
+        k("chest", f, rot=(0, g * 0.14, g * 0.05))
+        k("head", f, rot=(0.06 * math.cos(t), g * 0.36, g * 0.15))
+        k("arm_L", f, rot=(0, 0, -0.12 - gl * 0.12))
+        k("arm_R", f, rot=(0, 0, gl * 0.18))
+        k("leg_L", f, rot=(g * 0.06, 0, 0))
+        k("leg_R", f, rot=(-g * 0.06, 0, 0))
+        k("ear_L", f, rot=(0.10 * g, 0, gl * 0.16))
+        k("ear_R", f, rot=(-0.10 * g, 0, gl * 0.16))
+        k("tail_1", f, rot=(0, -gl * 0.30, 0))
 
-    def anim_happy(n):
-        for f, h, s in [(1, 0, 0), (12, 0.22, 1), (24, 0.0, 0), (36, 0.24, -1), (48, 0.0, 0)]:
-            k("hips", f, loc=(0, 0, h), scale=(1.04 - 0.06 * (h > 0.1), 1.04 - 0.06 * (h > 0.1), 0.94 + 0.10 * (h > 0.1)))
-            k("head", f, rot=(-0.05 * s, 0, 0.08 * s))
-            k("arm_L", f, rot=(0, 0, -0.35 if h > 0.1 else -0.08))
-            k("arm_R", f, rot=(0, 0, 0.22 * s))
-            k("tail_1", f, rot=(0, 0, 0.28 * s))
-            k("tail_2", f, rot=(0, 0, 0.30 * s))
+    def anim_happy(f, u):
+        t = u * 2.0 * math.pi
+        hop = abs(math.sin(t * 2.0))
+        sq = math.cos(t * 4.0) * 0.09
+        w = math.sin(t * 4.0)
+        wl = math.sin(t * 4.0 - 0.5)
+        k("hips", f, loc=(w * 0.04, hop * 0.26, 0), rot=(0, 0, w * 0.06), scale=(1.0 + sq * 0.7, 1.0 - sq, 1.0 + sq * 0.7))
+        k("spine", f, rot=(-0.06 * hop, 0, w * 0.06))
+        k("head", f, rot=(-0.08 + w * 0.08, math.sin(t) * 0.18, w * 0.14))
+        k("arm_L", f, rot=(-0.12, 0, -0.78 * hop - 0.14))
+        k("arm_R", f, rot=(w * 0.14, 0, 0.36 * w + 0.10))
+        k("leg_L", f, rot=(0.34 * hop * (1 if w >= 0 else -1), 0, -0.18 * hop))
+        k("leg_R", f, rot=(-0.34 * hop * (1 if w >= 0 else -1), 0, 0.18 * hop))
+        k("ear_L", f, rot=(0, 0, -hop * 0.20))
+        k("ear_R", f, rot=(0, 0, hop * 0.20))
+        k("tail_1", f, rot=(0, w * 0.42, 0))
+        k("tail_2", f, rot=(0, wl * 0.44, 0))
 
-    def anim_cheer(n):
-        for f, h, s in [(1, 0, -1), (10, 0.28, 1), (20, 0.0, -1), (30, 0.30, 1), (40, 0.0, 0)]:
-            k("hips", f, loc=(0, 0, h))
-            k("chest", f, rot=(-0.06 * (h > 0.1), 0, 0.05 * s))
-            k("head", f, rot=(-0.08 * (h > 0.1), 0, 0.09 * s))
-            k("arm_L", f, rot=(0, 0, -0.45 if h > 0.1 else -0.10))
-            k("arm_R", f, rot=(0.08 * s, 0, 0.25 * s))
-            k("tail_1", f, rot=(0, 0, 0.32 * s))
+    def anim_cheer(f, u):
+        t = u * 2.0 * math.pi
+        hop = abs(math.sin(t * 2.0))
+        sq = math.cos(t * 4.0) * 0.11
+        w = math.sin(t * 4.0)
+        wl = math.sin(t * 4.0 - 0.5)
+        k("hips", f, loc=(w * 0.05, hop * 0.36, 0), scale=(1.0 + sq * 0.8, 1.0 - sq, 1.0 + sq * 0.8))
+        k("chest", f, rot=(-0.08 * hop, w * 0.12, w * 0.08))
+        k("head", f, rot=(-0.12 * hop, math.sin(t) * 0.20, w * 0.16))
+        k("arm_L", f, rot=(-0.16, 0, -0.92 * hop - 0.20))
+        k("arm_R", f, rot=(w * 0.16, 0, 0.38 * w + 0.16))
+        k("leg_L", f, rot=(0.40 * hop, 0, -0.22 * hop))
+        k("leg_R", f, rot=(-0.40 * hop, 0, 0.22 * hop))
+        k("ear_L", f, rot=(0, 0, -hop * 0.24))
+        k("ear_R", f, rot=(0, 0, hop * 0.24))
+        k("tail_1", f, rot=(0, w * 0.46, 0))
+        k("tail_2", f, rot=(0, wl * 0.46, 0))
 
-    def anim_shoot(n):
-        for f, r in [(1, 0), (5, -1), (10, 1.2), (18, 0.25), (26, 0)]:
-            k("hips", f, loc=(0, -0.05 * r, 0.08 * max(0, r)))
-            k("spine", f, rot=(0.08 * r, 0, 0))
-            k("head", f, rot=(-0.06 * r, 0, 0.05 * r))
-            k("arm_R", f, rot=(0, 0, 0.26 * r))
-            k("arm_L", f, rot=(0, 0, -0.18 * max(0, r)))
-            k("tail_1", f, rot=(0, 0, 0.20 * r))
+    def anim_shoot(f, u):
+        if u < 0.25:
+            p = -math.sin((u / 0.25) * math.pi * 0.5) * 0.55
+        else:
+            p = math.sin(((u - 0.25) / 0.75) * math.pi)
+        hop = max(0.0, p)
+        k("hips", f, loc=(0, p * 0.22, hop * 0.10), scale=(1.0 - p * 0.08, 1.0 + p * 0.12, 1.0 - p * 0.08))
+        k("spine", f, rot=(0.14 * p, 0, 0))
+        k("head", f, rot=(0.12 * p, math.sin(u * math.pi * 2.0) * 0.14, 0.08 * p))
+        k("arm_L", f, rot=(-0.18 * hop, 0, -0.68 * hop))
+        k("arm_R", f, rot=(0.18 * hop, 0, 0.38 * p))
+        k("leg_L", f, rot=(-0.22 * hop, 0, 0))
+        k("leg_R", f, rot=(0.26 * hop, 0, 0))
+        k("tail_1", f, rot=(0, math.sin(u * math.pi * 3.0) * 0.38, 0))
 
-    def anim_swap(n):
-        for f, s in [(1, 0), (7, 1), (14, -1), (22, 0)]:
-            k("hips", f, loc=(0, 0, 0.06 * abs(s)))
-            k("chest", f, rot=(0, 0, 0.14 * s))
-            k("head", f, rot=(0, 0, -0.12 * s))
-            k("arm_R", f, rot=(0, 0, 0.22 * s))
-            k("arm_L", f, rot=(0, 0, -0.18 * abs(s)))
+    def anim_swap(f, u):
+        p = math.sin(u * math.pi)
+        s = math.sin(u * math.pi * 2.0)
+        k("hips", f, loc=(0.05 * s, 0.12 * p, 0), rot=(0, 0.18 * s, 0))
+        k("chest", f, rot=(0, -0.18 * s, 0.10 * s))
+        k("head", f, rot=(-0.06 * p, 0.22 * s, 0.24 * s))
+        k("arm_R", f, rot=(0, 0, 0.36 * s))
+        k("arm_L", f, rot=(0, 0, -0.42 * p))
+        k("leg_L", f, rot=(0.18 * s, 0, 0))
+        k("leg_R", f, rot=(-0.18 * s, 0, 0))
 
-    def anim_warn(n):
-        for f in range(1, 37, 4):
-            s = 1 if (f // 4) % 2 == 0 else -1
-            k("hips", f, loc=(0.03 * s, 0, 0.015 * abs(s)))
-            k("head", f, rot=(0.04, 0.03 * s, 0.05 * s))
-            k("arm_L", f, rot=(0, 0, -0.28))
-            k("arm_R", f, rot=(0, 0, 0.14 * s))
-            k("ear_L", f, rot=(0, 0, 0.12))
-            k("ear_R", f, rot=(0, 0, -0.12))
+    def anim_warn(f, u):
+        t = u * 2.0 * math.pi
+        sh = math.sin(t * 6.0)
+        k("hips", f, loc=(sh * 0.045, abs(sh) * 0.04, 0))
+        k("spine", f, rot=(0.06, 0, sh * 0.06))
+        k("head", f, rot=(0.08, sh * 0.12, sh * 0.10))
+        k("arm_L", f, rot=(0, 0, -0.52 + sh * 0.16))
+        k("arm_R", f, rot=(0, 0, 0.26 * sh))
+        k("leg_L", f, rot=(sh * 0.14, 0, 0))
+        k("leg_R", f, rot=(-sh * 0.14, 0, 0))
+        k("ear_L", f, rot=(-0.10, 0, 0.18))
+        k("ear_R", f, rot=(-0.10, 0, -0.18))
+        k("tail_1", f, rot=(0, sh * 0.36, 0))
 
-    def anim_panic(n):
-        for f in range(1, 33, 3):
-            s = 1 if (f // 3) % 2 == 0 else -1
-            k("hips", f, loc=(0.055 * s, 0, 0.05 if s > 0 else 0.0))
-            k("head", f, rot=(-0.06, 0.05 * s, 0.09 * s))
-            k("arm_L", f, rot=(0, 0, -0.45))
-            k("arm_R", f, rot=(0, 0, 0.24 * s))
-            k("ear_L", f, rot=(-0.12, 0, 0.18))
-            k("ear_R", f, rot=(-0.12, 0, -0.18))
-            k("tail_1", f, rot=(0, 0, 0.30 * s))
+    def anim_panic(f, u):
+        t = u * 2.0 * math.pi
+        sh = math.sin(t * 7.0)
+        hop = abs(math.sin(t * 3.0))
+        k("hips", f, loc=(sh * 0.07, hop * 0.14, 0), rot=(0, 0, sh * 0.09))
+        k("spine", f, rot=(-0.06 + sh * 0.06, 0, sh * 0.07))
+        k("head", f, rot=(-0.10, sh * 0.18, sh * 0.14))
+        k("arm_L", f, rot=(sh * 0.18, 0, -0.78 + sh * 0.24))
+        k("arm_R", f, rot=(-sh * 0.08, 0, 0.18 * sh))
+        k("leg_L", f, rot=(sh * 0.28, 0, -0.14 * hop))
+        k("leg_R", f, rot=(-sh * 0.28, 0, 0.14 * hop))
+        k("ear_L", f, rot=(-0.10, 0, 0.20))
+        k("ear_R", f, rot=(-0.10, 0, -0.20))
+        k("tail_1", f, rot=(0, sh * 0.44, 0))
 
-    def anim_cast(n):
-        for f, h, s in [(1, 0, 0), (12, 0.16, 1), (26, 0.20, -1), (40, 0.12, 1), (54, 0, 0)]:
-            k("hips", f, loc=(0, 0, h))
-            k("chest", f, rot=(-0.05 * (h > 0.05), 0, 0.04 * s))
-            k("head", f, rot=(-0.06 * (h > 0.05), 0, -0.06 * s))
-            k("arm_L", f, rot=(0, 0, -0.42 if h > 0.05 else -0.05))
-            k("arm_R", f, rot=(0.08 * s, 0, 0.22 * s))
-            k("tail_1", f, rot=(0, 0, 0.22 * s))
+    def anim_cast(f, u):
+        t = u * 2.0 * math.pi
+        env = math.sin(u * math.pi)
+        sw = math.sin(t * 2.0)
+        k("hips", f, loc=(sw * 0.04, env * 0.28, 0))
+        k("chest", f, rot=(-0.08 * env, sw * 0.14, sw * 0.06))
+        k("head", f, rot=(-0.12 * env, -sw * 0.18, sw * 0.12))
+        k("arm_L", f, rot=(-0.14 * env, 0, -0.82 * env))
+        k("arm_R", f, rot=(0.14 * env, 0, 0.30 * env + sw * 0.16))
+        k("leg_L", f, rot=(0.24 * env, 0, -0.10 * env))
+        k("leg_R", f, rot=(0.24 * env, 0, 0.10 * env))
+        k("tail_1", f, rot=(0, sw * 0.36, 0))
 
-    def anim_sad(n):
-        for f, p in [(1, 0), (24, 1), (48, 0)]:
-            k("hips", f, loc=(0, 0, -0.03 * p), scale=(1.02 * p + (1 - p), 1.02 * p + (1 - p), 0.96 * p + (1 - p)))
-            k("spine", f, rot=(0.08 * p, 0, 0))
-            k("head", f, rot=(0.14 * p, 0, -0.06 * p))
-            k("arm_R", f, rot=(0, 0, -0.18 * p))
-            k("ear_L", f, rot=(-0.10 * p, 0, 0.16 * p))
-            k("ear_R", f, rot=(-0.10 * p, 0, -0.16 * p))
+    def anim_sad(f, u):
+        t = u * 2.0 * math.pi
+        p = 0.5 - 0.5 * math.cos(t)
+        k("hips", f, loc=(0, -0.05 * p, 0), scale=(1.0 + 0.04 * p, 1.0 - 0.06 * p, 1.0 + 0.04 * p))
+        k("spine", f, rot=(0.14 * p, 0, 0))
+        k("head", f, rot=(0.22 * p, math.sin(t) * 0.08, -0.12 * p))
+        k("arm_R", f, rot=(0, 0, -0.26 * p))
+        k("arm_L", f, rot=(0, 0, 0.06 * p))
+        k("ear_L", f, rot=(-0.18 * p, 0, 0.28 * p))
+        k("ear_R", f, rot=(-0.18 * p, 0, -0.28 * p))
+        k("tail_1", f, rot=(0, math.sin(t) * 0.10, -0.18 * p))
 
-    def anim_wink(n):
-        for f, t in [(1, 0), (12, 1), (28, 1), (42, 0)]:
-            k("head", f, rot=(0.04 * t, 0.08 * t, 0.12 * t))
-            k("chest", f, rot=(0, 0, 0.04 * t))
-            k("arm_R", f, rot=(0, 0, 0.20 * t))
-            k("tail_1", f, rot=(0, 0, 0.24 * t))
+    def anim_wink(f, u):
+        env = math.sin(u * math.pi)
+        w = math.sin(u * math.pi * 2.0)
+        k("hips", f, loc=(0.03 * env, 0.06 * env, 0))
+        k("chest", f, rot=(0, 0.12 * env, 0.06 * env))
+        k("head", f, rot=(0.06 * env, 0.18 * env, 0.26 * env))
+        k("arm_R", f, rot=(0.10 * env, 0, 0.34 * env + w * 0.14))
+        k("arm_L", f, rot=(0, 0, -0.22 * env))
+        k("leg_R", f, rot=(0.18 * env, 0, 0))
+        k("tail_1", f, rot=(0, 0.36 * w, 0))
 
-    def anim_think(n):
-        for f, t in [(1, 0), (18, 1), (44, 1), (62, 0)]:
-            k("head", f, rot=(0.06 * t, 0.12 * t, -0.10 * t))
-            k("arm_R", f, rot=(0, 0, -0.10 * t))
-            k("ear_L", f, rot=(0, 0, 0.10 * t))
-            k("tail_1", f, rot=(0, 0, 0.12 * math.sin(f * 0.1)))
+    def anim_think(f, u):
+        env = math.sin(u * math.pi)
+        sw = math.sin(u * math.pi * 2.0)
+        k("chest", f, rot=(0.04 * env, -0.10 * env, -0.06 * env))
+        k("head", f, rot=(0.10 * env, -0.22 * env, -0.24 * env))
+        k("arm_R", f, rot=(0, 0, -0.18 * env))
+        k("arm_L", f, rot=(0, 0, -0.32 * env))
+        k("ear_L", f, rot=(0, 0, 0.18 * env))
+        k("tail_1", f, rot=(0, sw * 0.26, 0))
 
-    def anim_yawn(n):
-        for f, t in [(1, 0), (20, 1), (42, 1), (62, 0)]:
-            k("hips", f, loc=(0, 0, 0.03 * t), scale=(0.98 * t + (1 - t), 0.98 * t + (1 - t), 1.04 * t + (1 - t)))
-            k("spine", f, rot=(-0.08 * t, 0, 0))
-            k("head", f, rot=(-0.12 * t, 0, 0.05 * t))
-            k("arm_L", f, rot=(0, 0, -0.25 * t))
-            k("arm_R", f, rot=(0, 0, 0.15 * t))
+    def anim_yawn(f, u):
+        env = math.sin(u * math.pi)
+        k("hips", f, loc=(0, 0.06 * env, 0), scale=(1.0 - 0.05 * env, 1.0 + 0.08 * env, 1.0 - 0.05 * env))
+        k("spine", f, rot=(-0.18 * env, 0, 0))
+        k("head", f, rot=(-0.22 * env, 0, 0.10 * env))
+        k("arm_L", f, rot=(-0.16 * env, 0, -0.64 * env))
+        k("arm_R", f, rot=(0.16 * env, 0, 0.28 * env))
+        k("ear_L", f, rot=(-0.12 * env, 0, 0.16 * env))
+        k("ear_R", f, rot=(-0.12 * env, 0, -0.16 * env))
 
-    def anim_dance(n):
-        for f, s, h in [(1, -1, 0.0), (10, 0, 0.22), (20, 1, 0.0), (30, 0, 0.22), (40, -1, 0.0)]:
-            k("hips", f, loc=(0.06 * s, 0, h), rot=(0, 0.08 * s, 0))
-            k("chest", f, rot=(0, -0.08 * s, 0.08 * s))
-            k("head", f, rot=(-0.05 * (h > 0.1), 0.08 * s, -0.10 * s))
-            k("arm_L", f, rot=(0, 0, -0.45 if s > 0 else -0.12))
-            k("arm_R", f, rot=(0.08 * s, 0, 0.26 * s))
-            k("tail_1", f, rot=(0, 0, 0.34 * s))
-            k("tail_2", f, rot=(0, 0, 0.36 * s))
+    def anim_dance(f, u):
+        t = u * 2.0 * math.pi
+        sw = math.sin(t * 2.0)
+        hop = abs(math.sin(t * 2.0))
+        sq = math.cos(t * 4.0) * 0.09
+        k("hips", f, loc=(sw * 0.10, hop * 0.24, 0), rot=(0, sw * 0.16, -sw * 0.10), scale=(1.0 + sq * 0.65, 1.0 - sq, 1.0 + sq * 0.65))
+        k("chest", f, rot=(0, -sw * 0.16, sw * 0.14))
+        k("head", f, rot=(-0.08 * hop, sw * 0.22, -sw * 0.18))
+        k("arm_L", f, rot=(sw * 0.18, 0, -0.58 - max(0.0, sw) * 0.34))
+        k("arm_R", f, rot=(-sw * 0.18, 0, 0.34 * sw + 0.10))
+        k("leg_L", f, rot=(sw * 0.38, 0, -0.16 * hop))
+        k("leg_R", f, rot=(-sw * 0.38, 0, 0.16 * hop))
+        k("ear_L", f, rot=(0, 0, sw * 0.20))
+        k("ear_R", f, rot=(0, 0, sw * 0.20))
+        k("tail_1", f, rot=(0, sw * 0.44, 0))
+        k("tail_2", f, rot=(0, math.sin(t * 2.0 - 0.5) * 0.44, 0))
 
-    def anim_focus(n):
-        for f, p in [(1, 0), (24, 1), (48, 0)]:
-            k("hips", f, loc=(0, 0, -0.015 * p))
-            k("spine", f, rot=(0.05 * p, 0, 0))
-            k("head", f, rot=(0.04 * p, 0, 0.08 * p))
-            k("arm_R", f, rot=(0, 0, -0.06 * p))
-            k("tail_1", f, rot=(0, 0, 0.12 * p))
+    def anim_focus(f, u):
+        t = u * 2.0 * math.pi
+        p = 0.5 - 0.5 * math.cos(t)
+        k("hips", f, loc=(0, -0.025 * p, 0.03 * p))
+        k("spine", f, rot=(0.09 * p, 0, 0))
+        k("head", f, rot=(0.06 * p, math.sin(t) * 0.12, 0.08 * p))
+        k("arm_L", f, rot=(0, 0, -0.18 * p))
+        k("arm_R", f, rot=(0, 0, -0.10 * p + 0.08 * math.sin(t)))
+        k("tail_1", f, rot=(0, math.sin(t) * 0.22, 0))
 
-    def anim_shock(n):
-        for f, h, s in [(1, 0, 0), (5, 0.24, 1), (12, 0.08, -1), (20, 0.02, 1), (30, 0, 0)]:
-            k("hips", f, loc=(0, 0.04 * h, h))
-            k("head", f, rot=(-0.10 * (h > 0.05), 0, 0.08 * s))
-            k("arm_L", f, rot=(0, 0, -0.50 if h > 0.05 else -0.08))
-            k("arm_R", f, rot=(0, 0, 0.28 * (1 if h > 0.05 else 0)))
-            k("ear_L", f, rot=(-0.14 * (h > 0.05), 0, 0.18 * (h > 0.05)))
-            k("ear_R", f, rot=(-0.14 * (h > 0.05), 0, -0.18 * (h > 0.05)))
+    def anim_shock(f, u):
+        hop = math.sin(min(1.0, u * 1.6) * math.pi)
+        sh = math.sin(u * math.pi * 6.0)
+        k("hips", f, loc=(sh * 0.04, hop * 0.32, -0.06 * hop), scale=(1.0 - 0.08 * hop, 1.0 + 0.12 * hop, 1.0 - 0.08 * hop))
+        k("spine", f, rot=(-0.14 * hop, 0, 0))
+        k("head", f, rot=(-0.16 * hop, sh * 0.14, sh * 0.12))
+        k("arm_L", f, rot=(-0.10 * hop, 0, -0.78 * hop))
+        k("arm_R", f, rot=(0.08 * hop, 0, 0.18 * hop))
+        k("leg_L", f, rot=(0.30 * hop, 0, -0.16 * hop))
+        k("leg_R", f, rot=(-0.30 * hop, 0, 0.16 * hop))
+        k("ear_L", f, rot=(-0.10 * hop, 0, 0.20 * hop))
+        k("ear_R", f, rot=(-0.10 * hop, 0, -0.20 * hop))
 
     anims = {
         "idle": (72, anim_idle),
-        "wave": (50, anim_wave),
-        "look": (84, anim_look),
+        "wave": (60, anim_wave),
+        "look": (78, anim_look),
         "happy": (48, anim_happy),
-        "cheer": (40, anim_cheer),
-        "shoot": (26, anim_shoot),
+        "cheer": (48, anim_cheer),
+        "shoot": (24, anim_shoot),
         "swap": (22, anim_swap),
         "warn": (36, anim_warn),
         "panic": (32, anim_panic),
         "cast": (54, anim_cast),
         "sad": (48, anim_sad),
-        "wink": (42, anim_wink),
-        "think": (62, anim_think),
-        "yawn": (62, anim_yawn),
-        "dance": (40, anim_dance),
+        "wink": (44, anim_wink),
+        "think": (60, anim_think),
+        "yawn": (60, anim_yawn),
+        "dance": (48, anim_dance),
         "focus": (48, anim_focus),
         "shock": (30, anim_shock),
     }
     for name in CLIP_NAMES:
         dur, fn = anims[name]
-        make_clip(name, dur, fn)
+        make_clip(name, dur, fn, step=2)
 
 
 def verify_glb(path):
@@ -632,9 +730,9 @@ def render_qa_sheet(glb_path):
             if o.parent is None:
                 o.location.z = 2.65
 
-    # Bottom row: 4 expressive animated poses
-    for xp, (cname, fr) in zip(xs, [("idle", 18), ("wave", 10), ("happy", 12), ("panic", 4)]):
-        spawn_cat(xp, 0.0, z_rot_deg=12 if cname != "idle" else 0, clip=cname, frame=fr)
+    # Bottom row: 4 PEAK-ACTION frames (f7=jump apex for happy/dance!) verifying unmistakable motion & zero tearing!
+    for xp, (cname, fr) in zip(xs, [("wave", 15), ("happy", 7), ("dance", 7), ("panic", 8)]):
+        spawn_cat(xp, 0.0, z_rot_deg=6 if cname != "wave" else 0, clip=cname, frame=fr)
 
     scene.frame_set(1)
 
