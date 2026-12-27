@@ -252,10 +252,20 @@ const MOOD_TO_CLIP: Record<AnimalMood, string> = {
   sad: 'sad',
 };
 
+export const SPRITE_ENABLED_ANIMALS = new Set<AnimalId>([
+  'cat',
+  'dog',
+  'bunny',
+  'panda',
+  'penguin',
+  'owl',
+]);
+
 export function buildAnimal(animalId: AnimalId): AnimalRig {
-  // Plan C prototype: 2.5D high-res multi-pose AI sprite rig for Cat #1 only!
-  if (animalId === 'cat') {
-    return buildSpriteAnimal('cat');
+  // 2.5D studio multi-pose AI sprite rigs for all verified animals;
+  // remaining animals (snake, capybara, fox) fall back cleanly to 3D GLB until sprites are generated.
+  if (SPRITE_ENABLED_ANIMALS.has(animalId)) {
+    return buildSpriteAnimal(animalId);
   }
 
   const root = new THREE.Group();

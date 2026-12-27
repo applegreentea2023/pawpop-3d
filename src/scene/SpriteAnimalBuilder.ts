@@ -29,6 +29,25 @@ export const SPRITE_POSE_INDEX: Record<SpritePoseName, number> = {
   cast: 7,
 };
 
+export interface SpriteAnimalConfig {
+  spriteSize: number;
+  hatY: number;
+  glassesY: number;
+  sweatX: number;
+}
+
+export const SPRITE_ANIMAL_CONFIG: Record<AnimalId, SpriteAnimalConfig> = {
+  cat:      { spriteSize: 2.38, hatY: 1.98, glassesY: 1.34, sweatX: 0.72 },
+  dog:      { spriteSize: 2.38, hatY: 2.02, glassesY: 1.36, sweatX: 0.72 },
+  bunny:    { spriteSize: 2.40, hatY: 2.02, glassesY: 1.36, sweatX: 0.72 },
+  panda:    { spriteSize: 2.44, hatY: 1.92, glassesY: 1.24, sweatX: 0.72 },
+  penguin:  { spriteSize: 2.46, hatY: 2.04, glassesY: 1.18, sweatX: 0.70 },
+  snake:    { spriteSize: 2.42, hatY: 2.02, glassesY: 1.38, sweatX: 0.68 },
+  capybara: { spriteSize: 2.40, hatY: 1.90, glassesY: 1.24, sweatX: 0.72 },
+  fox:      { spriteSize: 2.52, hatY: 1.84, glassesY: 1.18, sweatX: 0.72 },
+  owl:      { spriteSize: 2.36, hatY: 1.98, glassesY: 1.34, sweatX: 0.72 },
+};
+
 export interface SpriteFrameUV {
   offsetX: number;
   offsetY: number;
@@ -182,7 +201,8 @@ export function buildSpriteAnimal(animalId: AnimalId): AnimalRig {
   root.add(auraRing);
 
   // Bottom-anchored sprite pivot so feet rest cleanly on cushion (y = 0.08)
-  const spriteSize = 2.38;
+  const cfg = SPRITE_ANIMAL_CONFIG[animalId];
+  const spriteSize = cfg.spriteSize;
   const footPaddingRatio = (512 - 486) / 512; // Exact baseline offset matching packer!
   const spritePivot = new THREE.Group();
   spritePivot.position.set(0, 0.08, 0.06);
@@ -206,14 +226,14 @@ export function buildSpriteAnimal(animalId: AnimalId): AnimalRig {
   spriteMesh.renderOrder = 2;
   spritePivot.add(spriteMesh);
 
-  // 3D wearable accessory sockets riding inside spritePivot so hats/glasses bounce with the cat!
+  // 3D wearable accessory sockets riding inside spritePivot so hats/glasses bounce with the animal!
   const hatSocket = new THREE.Group();
-  hatSocket.position.set(0, 1.98, 0.22);
+  hatSocket.position.set(0, cfg.hatY, 0.22);
   hatSocket.scale.setScalar(1.06);
   spritePivot.add(hatSocket);
 
   const glassesSocket = new THREE.Group();
-  glassesSocket.position.set(0, 1.34, 0.28);
+  glassesSocket.position.set(0, cfg.glassesY, 0.28);
   glassesSocket.scale.setScalar(1.08);
   spritePivot.add(glassesSocket);
 
@@ -238,9 +258,9 @@ export function buildSpriteAnimal(animalId: AnimalId): AnimalRig {
   ownedGeos.push(sweatGeo);
   ownedMats.push(sweatMat);
   const sweatDrop = new THREE.Mesh(sweatGeo, sweatMat);
-  sweatDrop.position.set(0.72, 0.34, 0.36);
+  sweatDrop.position.set(cfg.sweatX, 0.34, 0.36);
   sweatDrop.visible = false;
-  head.position.set(0, 1.48, 0.2);
+  head.position.set(0, cfg.glassesY + 0.14, 0.2);
   head.add(sweatDrop);
 
   // Floating 3D comic emotion particles (hearts & stars)
@@ -542,7 +562,7 @@ export function buildSpriteAnimal(animalId: AnimalId): AnimalRig {
     spritePivot.position.set(offsetX, 0.08 + offsetY, 0.06);
     spritePivot.rotation.set(0, smoothYaw, smoothLean);
     spritePivot.scale.set(targetScaleX, targetScaleY, 1.0);
-    head.position.set(offsetX, 1.48 + offsetY, 0.2);
+    head.position.set(offsetX, cfg.glassesY + 0.14 + offsetY, 0.2);
 
     const shadowScale = Math.max(0.72, 1.0 - offsetY * 0.55);
     shadow.scale.setScalar(shadowScale);

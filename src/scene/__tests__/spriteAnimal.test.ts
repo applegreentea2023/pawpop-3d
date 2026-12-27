@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { getSpriteFrameUV, resolveSpritePose, SPRITE_POSE_INDEX } from '../SpriteAnimalBuilder';
+import type { AnimalId } from '../../game/types';
+import { SPRITE_ENABLED_ANIMALS } from '../AnimalBuilder';
+import {
+  getSpriteFrameUV,
+  resolveSpritePose,
+  SPRITE_ANIMAL_CONFIG,
+  SPRITE_POSE_INDEX,
+} from '../SpriteAnimalBuilder';
 
 describe('SpriteAnimalBuilder helpers', () => {
   it('maps all 8 atlas frames (4x2) to non-overlapping mipmap-safe UV rects with flipY inversion', () => {
@@ -58,5 +65,35 @@ describe('SpriteAnimalBuilder helpers', () => {
       resolveSpritePose({ ...base, feverActive: true, elapsed: 1.2 }),
     ]);
     expect(feverPoses).toEqual(new Set(['happy', 'wave', 'cast']));
+  });
+
+  it('defines sane per-species sprite config for all 9 animals and enables the 6 verified sprites', () => {
+    const allIds: AnimalId[] = [
+      'cat',
+      'dog',
+      'bunny',
+      'panda',
+      'penguin',
+      'snake',
+      'capybara',
+      'fox',
+      'owl',
+    ];
+    for (const id of allIds) {
+      const cfg = SPRITE_ANIMAL_CONFIG[id];
+      expect(cfg).toBeDefined();
+      expect(cfg.spriteSize).toBeGreaterThan(2.0);
+      expect(cfg.spriteSize).toBeLessThan(3.0);
+      expect(cfg.hatY).toBeGreaterThan(cfg.glassesY);
+      expect(cfg.sweatX).toBeGreaterThan(0.4);
+    }
+    expect(Array.from(SPRITE_ENABLED_ANIMALS).sort()).toEqual([
+      'bunny',
+      'cat',
+      'dog',
+      'owl',
+      'panda',
+      'penguin',
+    ]);
   });
 });
