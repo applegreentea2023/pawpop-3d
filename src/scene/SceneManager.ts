@@ -170,16 +170,16 @@ export class SceneManager {
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
-    // Three-point cute lighting
-    this.ambientLight = new THREE.HemisphereLight('#fffaf5', '#4b3659', 0.52);
+    // Three-point sculptural 3D studio lighting (side-top key + subtle fill + true rear rim!)
+    this.ambientLight = new THREE.HemisphereLight('#fff8f0', '#3d284d', 0.40);
     this.scene.add(this.ambientLight);
 
-    this.keyLight = new THREE.DirectionalLight('#fff6eb', 0.95);
-    this.keyLight.position.set(5, 10, 12);
+    this.keyLight = new THREE.DirectionalLight('#fff6eb', 1.12);
+    this.keyLight.position.set(7.5, 11.5, 8.5);
     this.scene.add(this.keyLight);
 
-    this.rimLight = new THREE.DirectionalLight('#ff94c8', 0.35);
-    this.rimLight.position.set(-7, 4, 5);
+    this.rimLight = new THREE.DirectionalLight('#ffd4ea', 0.62);
+    this.rimLight.position.set(-7.5, 5.5, -4.5);
     this.scene.add(this.rimLight);
 
     // Illustrated storybook backdrop plane (auto cover-scaled in resize!)
@@ -382,8 +382,8 @@ export class SceneManager {
     cushionRim.rotation.x = Math.PI / 2;
     cushionRim.position.set(0, 0.09, 0);
     this.animalAnchor.position.set(-2.95, -5.65, 0.45);
-    const animalFill = new THREE.PointLight('#fff6ee', 0.55, 6.5, 1.5);
-    animalFill.position.set(1.1, 2.3, 2.5);
+    const animalFill = new THREE.PointLight('#fff6ee', 0.18, 6.5, 1.5);
+    animalFill.position.set(1.8, 2.2, 2.2);
     this.animalAnchor.add(this.cushionMesh, cushionRim, animalFill);
     this.scene.add(this.animalAnchor);
 

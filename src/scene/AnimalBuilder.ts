@@ -518,9 +518,16 @@ export function buildAnimal(animalId: AnimalId): AnimalRig {
             m.toneMapped = true;
             if ('envMapIntensity' in m) {
               const std = m as THREE.MeshStandardMaterial;
-              std.envMapIntensity = 0.24;
-              // Preserve baked 3D normal maps (e.g., Tripo GLB); apply procedural velvet normal only when missing!
-              if (!std.normalMap && std.roughness >= 0.72 && std.metalness < 0.1) {
+              const isTripoCat = m.name.startsWith('cat_tripo') || m.name.startsWith('cat_expr');
+              std.envMapIntensity = isTripoCat ? 0.30 : 0.24;
+              if (isTripoCat && 'sheen' in std) {
+                // Blender 5.3 exports KHR_materials_sheen at full [1,1,1] ignoring Sheen Weight — clamp cleanly here!
+                const phys = std as THREE.MeshPhysicalMaterial;
+                phys.sheen = m.name === 'cat_expr_line' ? 0.0 : 0.16;
+                phys.sheenRoughness = 0.58;
+                std.needsUpdate = true;
+              } else if (!std.normalMap && std.roughness >= 0.72 && std.metalness < 0.1) {
+                // Preserve baked 3D normal maps; apply procedural velvet normal only to matte procedural fur!
                 std.normalMap = getPlushFurNormalMap();
                 std.normalScale.set(0.24, 0.24);
                 if ('sheen' in std) {

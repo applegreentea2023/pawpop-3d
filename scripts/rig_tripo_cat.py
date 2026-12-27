@@ -112,16 +112,17 @@ def downsample_4k_to_1k(src_img, target_size=1024, is_normal=False):
     return px.astype(np.float32)
 
 
-def make_packed_image(name, arr, colorspace="sRGB"):
+def make_packed_image(name, arr, colorspace="sRGB", fmt="JPEG"):
     tmp_dir = os.path.join(PROJECT_DIR, "tmp_previews", "tex_cache")
     os.makedirs(tmp_dir, exist_ok=True)
-    tmp_path = os.path.join(tmp_dir, f"{name}.png")
+    ext = "png" if fmt == "PNG" else "jpg"
+    tmp_path = os.path.join(tmp_dir, f"{name}.{ext}")
     h, w, _ = arr.shape
     img = bpy.data.images.new(name=name, width=w, height=h, alpha=False, float_buffer=False)
     img.colorspace_settings.name = "Non-Color"
     img.pixels.foreach_set(np.clip(arr, 0.0, 1.0).astype(np.float32).ravel())
     img.filepath_raw = tmp_path
-    img.file_format = "PNG"
+    img.file_format = fmt
     img.save()
     bpy.data.images.remove(img)
     reloaded = bpy.data.images.load(tmp_path, check_existing=False)
@@ -136,11 +137,12 @@ def calibrate_textures_and_material(obj):
 
     base_img = None
     rm_img = None
+    norm_img = None
     for n in old_nt.nodes:
         if n.type == "TEX_IMAGE" and n.image is not None:
             lname = n.image.name.lower()
             if "normal" in lname or "_norm" in lname:
-                continue
+                norm_img = n.image
             elif "basecolor" in lname or "albedo" in lname or "color" in lname:
                 base_img = n.image
             elif "_rm" in lname or "rough" in lname or "metal" in lname:
@@ -153,6 +155,7 @@ def calibrate_textures_and_material(obj):
     rm_px = downsample_4k_to_1k(rm_img, TEX_SIZE, is_normal=False)
 
     lum = 0.2126 * b_px[..., 0] + 0.7152 * b_px[..., 1] + 0.0722 * b_px[..., 2]
+    ao_raw = np.clip(rm_px[..., 0], 0.0, 1.0)
     g_rough = rm_px[..., 1]
     b_metal = rm_px[..., 2]
 
@@ -160,55 +163,77 @@ def calibrate_textures_and_material(obj):
     is_dark_eye = (lum < 0.14) & (~is_metal)
     is_eye_spec = (lum > 0.90) & (np.abs(b_px[..., 0] - b_px[..., 2]) < 0.06) & (~is_metal)
 
-    plush_rough = np.clip(0.84 + 0.12 * g_rough, 0.84, 0.96)
-    new_rough = np.where(is_metal, np.minimum(g_rough, 0.26), plush_rough)
-    new_rough = np.where(is_dark_eye, np.minimum(g_rough, 0.18), new_rough)
-    new_rough = np.where(is_eye_spec, np.minimum(g_rough, 0.22), new_rough)
+    # Preserve Tripo AO + softly deepen warm crevice shading for crisp 3D chin/scarf/ear-bowl relief!
+    ao_sculpt = np.clip(0.76 + 0.24 * ao_raw, 0.76, 1.0)
+    b_out = b_px.copy()
+    # Multiply slightly darker & warmer inside occluded creases (R slightly higher than G/B)
+    crevice = 1.0 - ao_sculpt
+    b_out[..., 0] = np.clip(b_out[..., 0] * (1.0 - crevice * 0.45), 0.0, 1.0)
+    b_out[..., 1] = np.clip(b_out[..., 1] * (1.0 - crevice * 0.62), 0.0, 1.0)
+    b_out[..., 2] = np.clip(b_out[..., 2] * (1.0 - crevice * 0.78), 0.0, 1.0)
+
+    # Balanced velvety plush roughness [0.68..0.78] so cheeks & belly show smooth 3D curvature!
+    plush_rough = np.clip(0.68 + 0.10 * g_rough, 0.68, 0.78)
+    new_rough = np.where(is_metal, np.minimum(g_rough, 0.24), plush_rough)
+    new_rough = np.where(is_dark_eye, np.minimum(g_rough, 0.16), new_rough)
+    new_rough = np.where(is_eye_spec, np.minimum(g_rough, 0.20), new_rough)
 
     rm_out = np.empty_like(rm_px)
-    rm_out[..., 0] = 1.0
+    rm_out[..., 0] = np.clip(ao_raw, 0.65, 1.0)
     rm_out[..., 1] = new_rough
     rm_out[..., 2] = np.where(is_metal, b_metal, 0.0)
     rm_out[..., 3] = 1.0
 
-    packed_base = make_packed_image("cat_tripo_basecolor", b_px, colorspace="sRGB")
-    packed_rm = make_packed_image("cat_tripo_rm", rm_out, colorspace="Non-Color")
+    packed_base = make_packed_image("cat_tripo_basecolor", b_out, colorspace="sRGB", fmt="JPEG")
+    packed_rm = make_packed_image("cat_tripo_rm", rm_out, colorspace="Non-Color", fmt="JPEG")
 
     mat = bpy.data.materials.new("cat_tripo_plush")
     nt = mat.node_tree
     nt.nodes.clear()
     out = nt.nodes.new("ShaderNodeOutputMaterial")
-    out.location = (520, 0)
+    out.location = (560, 0)
     bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    bsdf.location = (180, 0)
+    bsdf.location = (200, 0)
 
     tex_base = nt.nodes.new("ShaderNodeTexImage")
     tex_base.image = packed_base
-    tex_base.location = (-360, 180)
+    tex_base.location = (-400, 220)
     nt.links.new(tex_base.outputs["Color"], bsdf.inputs["Base Color"])
 
     tex_rm = nt.nodes.new("ShaderNodeTexImage")
     tex_rm.image = packed_rm
-    tex_rm.location = (-360, -140)
+    tex_rm.location = (-400, -80)
     sep = nt.nodes.new("ShaderNodeSeparateColor")
-    sep.location = (-80, -140)
+    sep.location = (-100, -80)
     nt.links.new(tex_rm.outputs["Color"], sep.inputs["Color"])
     nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
     nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
 
+    if norm_img is not None:
+        n_px = downsample_4k_to_1k(norm_img, TEX_SIZE, is_normal=True)
+        packed_norm = make_packed_image("cat_tripo_normal", n_px, colorspace="Non-Color", fmt="PNG")
+        tex_norm = nt.nodes.new("ShaderNodeTexImage")
+        tex_norm.image = packed_norm
+        tex_norm.location = (-400, -380)
+        nmap = nt.nodes.new("ShaderNodeNormalMap")
+        nmap.inputs["Strength"].default_value = 0.65
+        nmap.location = (-100, -380)
+        nt.links.new(tex_norm.outputs["Color"], nmap.inputs["Color"])
+        nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+
     if "Specular IOR Level" in bsdf.inputs:
-        bsdf.inputs["Specular IOR Level"].default_value = 0.24
+        bsdf.inputs["Specular IOR Level"].default_value = 0.36
     if "Sheen Weight" in bsdf.inputs:
-        bsdf.inputs["Sheen Weight"].default_value = 0.72
+        bsdf.inputs["Sheen Weight"].default_value = 0.18
     if "Sheen Roughness" in bsdf.inputs:
-        bsdf.inputs["Sheen Roughness"].default_value = 0.65
+        bsdf.inputs["Sheen Roughness"].default_value = 0.55
     if "Sheen Tint" in bsdf.inputs:
-        bsdf.inputs["Sheen Tint"].default_value = (1.0, 0.91, 0.80, 1.0)
+        bsdf.inputs["Sheen Tint"].default_value = (1.0, 0.92, 0.84, 1.0)
 
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
     obj.data.materials[0] = mat
-    print(f"CALIBRATED 1K RM: metal={int(is_metal.sum())} eye_dark={int(is_dark_eye.sum())} rough={float(new_rough.mean()):.3f}")
-    return b_px
+    print(f"CALIBRATED 1K VOLUMETRIC PBR: metal={int(is_metal.sum())} rough={float(new_rough.mean()):.3f} norm={norm_img is not None} ao_min={float(ao_raw.min()):.3f}")
+    return b_out
 
 
 def measure_landmarks_and_eyes(obj, base_px):
@@ -305,18 +330,18 @@ def measure_landmarks_and_eyes(obj, base_px):
     return crown_z, eye_front_y, eyes
 
 
-def make_plush_expr_mat(name, srgb_rgb, roughness=0.88, sheen=0.72):
+def make_plush_expr_mat(name, srgb_rgb, roughness=0.72, sheen=0.18, spec=0.36):
     mat = bpy.data.materials.new(name)
     nt = mat.node_tree
     bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
     bsdf.inputs["Base Color"].default_value = rgb_to_lin_rgba(srgb_rgb)
     bsdf.inputs["Roughness"].default_value = roughness
     if "Specular IOR Level" in bsdf.inputs:
-        bsdf.inputs["Specular IOR Level"].default_value = 0.22
+        bsdf.inputs["Specular IOR Level"].default_value = spec
     if "Sheen Weight" in bsdf.inputs:
         bsdf.inputs["Sheen Weight"].default_value = sheen
     if "Sheen Roughness" in bsdf.inputs:
-        bsdf.inputs["Sheen Roughness"].default_value = 0.65
+        bsdf.inputs["Sheen Roughness"].default_value = 0.55
     return mat
 
 
@@ -468,8 +493,8 @@ def build_cat_armature(crown_z, eye_front_y, eyes):
     add_bone(eb, "arm_R", (0.30, -0.02, 0.88), (0.62, -0.04, 1.18), parent=chest)
     add_bone(eb, "leg_L", (-0.20, 0.0, 0.30), (-0.20, -0.04, 0.04), parent=hips)
     add_bone(eb, "leg_R", (0.20, 0.0, 0.30), (0.20, -0.04, 0.04), parent=hips)
-    t1 = add_bone(eb, "tail_1", (0.22, 0.24, 0.36), (0.44, 0.34, 0.56), parent=hips)
-    add_bone(eb, "tail_2", (0.44, 0.34, 0.56), (0.56, 0.30, 0.76), parent=t1)
+    t1 = add_bone(eb, "tail_1", (0.22, 0.27, 0.36), (0.44, 0.39, 0.56), parent=hips)
+    add_bone(eb, "tail_2", (0.44, 0.39, 0.56), (0.56, 0.34, 0.76), parent=t1)
 
     # Conformal facial expression bones (scale 0.001 = hidden, 1.0 = visible!)
     for side in ("L", "R"):
@@ -510,8 +535,8 @@ def skin_body_analytical(mesh_obj, arm):
 
     arm_l_a, arm_l_b = Vector((-0.36, -0.02, 0.84)), Vector((-0.62, -0.04, 0.50))
     arm_r_a, arm_r_b = Vector((0.36, -0.02, 0.88)), Vector((0.62, -0.04, 1.18))
-    tail_1_a, tail_1_b = Vector((0.26, 0.24, 0.36)), Vector((0.46, 0.34, 0.56))
-    tail_2_a, tail_2_b = Vector((0.46, 0.34, 0.56)), Vector((0.58, 0.30, 0.78))
+    tail_1_a, tail_1_b = Vector((0.26, 0.27, 0.36)), Vector((0.46, 0.39, 0.56))
+    tail_2_a, tail_2_b = Vector((0.46, 0.39, 0.56)), Vector((0.58, 0.34, 0.78))
 
     for v in mesh_obj.data.vertices:
         p = mesh_obj.matrix_world @ v.co
@@ -685,9 +710,9 @@ def build_17_animations(arm):
     def anim_happy(f, u):
         t = u * 2.0 * math.pi
         hop = abs(math.sin(t * 2.0))
-        sq = math.cos(t * 4.0) * 0.12
+        sq = math.cos(t * 4.0) * 0.055
         w, wl = math.sin(t * 4.0), math.sin(t * 4.0 - 0.5)
-        k("hips", f, loc=(w * 0.07, hop * 0.38, 0), rot=(0, w * 0.10, w * 0.08), scale=(1.0 + sq * 0.9, 1.0 - sq * 1.15, 1.0 + sq * 0.9))
+        k("hips", f, loc=(w * 0.07, hop * 0.38, 0), rot=(0, w * 0.10, w * 0.08), scale=(1.0 + sq * 0.6, 1.0 - sq, 1.0 + sq * 0.6))
         k("spine", f, rot=(-0.08 * hop, 0, w * 0.09))
         k("head", f, rot=(-0.10 + w * 0.10, math.sin(t) * 0.24, w * 0.18))
         k("arm_L", f, rot=(-0.14, 0, -0.82 * hop - 0.16))
@@ -704,9 +729,9 @@ def build_17_animations(arm):
     def anim_cheer(f, u):
         t = u * 2.0 * math.pi
         hop = abs(math.sin(t * 2.0))
-        sq = math.cos(t * 4.0) * 0.14
+        sq = math.cos(t * 4.0) * 0.06
         w, wl = math.sin(t * 4.0), math.sin(t * 4.0 - 0.5)
-        k("hips", f, loc=(w * 0.08, hop * 0.46, 0), rot=(0, math.sin(t) * 0.18, w * 0.10), scale=(1.0 + sq * 0.9, 1.0 - sq * 1.15, 1.0 + sq * 0.9))
+        k("hips", f, loc=(w * 0.08, hop * 0.46, 0), rot=(0, math.sin(t) * 0.18, w * 0.10), scale=(1.0 + sq * 0.6, 1.0 - sq, 1.0 + sq * 0.6))
         k("chest", f, rot=(-0.10 * hop, w * 0.16, w * 0.12))
         k("head", f, rot=(-0.14 * hop, math.sin(t) * 0.26, w * 0.20))
         k("arm_L", f, rot=(-0.16, 0, -0.88 * hop - 0.22))
@@ -726,7 +751,7 @@ def build_17_animations(arm):
         else:
             p = math.sin(((u - 0.25) / 0.75) * math.pi)
         hop = max(0.0, p)
-        k("hips", f, loc=(0, (p * 0.32 if p > 0 else p * 0.14), hop * 0.12), scale=(1.0 - p * 0.12, 1.0 + p * 0.16, 1.0 - p * 0.12))
+        k("hips", f, loc=(0, (p * 0.32 if p > 0 else p * 0.10), hop * 0.12), scale=(1.0 - p * 0.055, 1.0 + p * 0.075, 1.0 - p * 0.055))
         k("spine", f, rot=(0.16 * p, 0, 0))
         k("head", f, rot=(0.14 * p, math.sin(u * math.pi * 2.0) * 0.18, 0.12 * p))
         k("arm_L", f, rot=(-0.20 * hop, 0, -0.78 * hop))
@@ -854,8 +879,8 @@ def build_17_animations(arm):
         t = u * 2.0 * math.pi
         sw = math.sin(t * 2.0)
         hop = abs(math.sin(t * 2.0))
-        sq = math.cos(t * 4.0) * 0.11
-        k("hips", f, loc=(sw * 0.15, hop * 0.32, 0), rot=(0, sw * 0.35, -sw * 0.14), scale=(1.0 + sq * 0.75, 1.0 - sq, 1.0 + sq * 0.75))
+        sq = math.cos(t * 4.0) * 0.055
+        k("hips", f, loc=(sw * 0.15, hop * 0.32, 0), rot=(0, sw * 0.35, -sw * 0.14), scale=(1.0 + sq * 0.6, 1.0 - sq, 1.0 + sq * 0.6))
         k("chest", f, rot=(0, -sw * 0.24, sw * 0.18))
         k("head", f, rot=(-0.10 * hop, sw * 0.28, -sw * 0.26))
         k("arm_L", f, rot=(sw * 0.18, 0, -0.58 - max(0.0, sw) * 0.30))
@@ -969,13 +994,13 @@ def render_qa_sheet(glb_path):
             arm.animation_data.action = None
 
     xs = [-3.45, -1.15, 1.15, 3.45]
-    # Top row (slightly closer/higher): 4 expressions!
-    for xp, (cname, fr) in zip(xs, [("idle", 1), ("yawn", 29), ("wink", 23), ("panic", 8)]):
-        spawn_cat(xp, 1.8, 2.55, clip=cname, frame=fr, z_rot_deg=0)
+    # Top row: idle front, idle 3/4 (depth & normal-seam check!), yawn, wink
+    for xp, (cname, fr, rot_d) in zip(xs, [("idle", 1, 0), ("idle", 1, 38), ("yawn", 29, 0), ("wink", 23, 0)]):
+        spawn_cat(xp, 1.8, 2.55, clip=cname, frame=fr, z_rot_deg=rot_d)
 
-    # Bottom row: 4 dramatic action poses!
-    for xp, (cname, fr) in zip(xs, [("happy", 7), ("dance", 7), ("shoot", 13), ("cast", 25)]):
-        spawn_cat(xp, 0.0, 0.0, clip=cname, frame=fr, z_rot_deg=6 if cname != "happy" else 0)
+    # Bottom row: panic, happy, dance, cast
+    for xp, (cname, fr) in zip(xs, [("panic", 8), ("happy", 7), ("dance", 7), ("cast", 25)]):
+        spawn_cat(xp, 0.0, 0.0, clip=cname, frame=fr, z_rot_deg=10 if cname != "happy" else 0)
 
     scene.frame_set(1)
 
@@ -989,9 +1014,9 @@ def render_qa_sheet(glb_path):
         lo.location = loc
         lo.rotation_euler = rot
 
-    add_area("Key", (5.0, -9.0, 8.0), (math.radians(52), 0, math.radians(28)), 520, 8.0, (1.0, 0.96, 0.92))
-    add_area("Fill", (-6.0, -7.0, 5.0), (math.radians(60), 0, math.radians(-40)), 300, 8.0, (0.88, 0.92, 1.0))
-    add_area("Rim", (0.0, 7.0, 6.0), (math.radians(55), 0, math.radians(180)), 260, 10.0, (1.0, 0.90, 0.95))
+    add_area("Key", (6.5, -7.2, 8.8), (math.radians(48), 0, math.radians(42)), 580, 5.5, (1.0, 0.96, 0.92))
+    add_area("Fill", (-6.5, -6.5, 4.2), (math.radians(65), 0, math.radians(-42)), 140, 8.0, (0.86, 0.90, 1.0))
+    add_area("Rim", (-4.0, 6.8, 6.2), (math.radians(58), 0, math.radians(-150)), 420, 7.0, (1.0, 0.88, 0.95))
 
     cam_d = bpy.data.cameras.new("CamQA")
     cam_d.lens = 42
@@ -1016,7 +1041,8 @@ def main():
     obj.select_set(True)
     bpy.context.view_layer.objects.active = obj
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    obj.scale = (TARGET_HEIGHT, TARGET_HEIGHT, TARGET_HEIGHT)
+    # +14% front-to-back plumpness boost (head depth/width: 0.71 -> ~0.81 round figurine!)
+    obj.scale = (TARGET_HEIGHT, TARGET_HEIGHT * 1.14, TARGET_HEIGHT)
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     bpy.context.view_layer.update()
 
@@ -1052,9 +1078,9 @@ def main():
 
     # Build conformal plush facial expression meshes matched to exact eye surfaces & ginger fur color!
     avg_fur = tuple((eyes["L"]["fur_srgb"][i] + eyes["R"]["fur_srgb"][i]) * 0.5 for i in range(3))
-    mat_fur = make_plush_expr_mat("cat_expr_fur", avg_fur, roughness=0.88, sheen=0.72)
-    mat_line = make_plush_expr_mat("cat_expr_line", (0.16, 0.08, 0.06), roughness=0.35, sheen=0.10)
-    mat_brow = make_plush_expr_mat("cat_expr_brow", (0.55, 0.31, 0.14), roughness=0.78, sheen=0.45)
+    mat_fur = make_plush_expr_mat("cat_expr_fur", avg_fur, roughness=0.72, sheen=0.18, spec=0.36)
+    mat_line = make_plush_expr_mat("cat_expr_line", (0.16, 0.08, 0.06), roughness=0.30, sheen=0.05, spec=0.45)
+    mat_brow = make_plush_expr_mat("cat_expr_brow", (0.55, 0.31, 0.14), roughness=0.70, sheen=0.16, spec=0.32)
 
     expr_meshes = []
     for side in ("L", "R"):
@@ -1079,8 +1105,7 @@ def main():
         export_nla_strips=True,
         export_skins=True,
         export_morph=False,
-        export_image_format="JPEG",
-        export_image_quality=88,
+        export_image_format="AUTO",
     )
 
     verify_glb(OUT_GLB)
