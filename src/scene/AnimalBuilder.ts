@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { AccessoryId, AnimalId, AnimalMood } from '../game/types';
-import { buildSpriteAnimal } from './SpriteAnimalBuilder';
 
 export interface AnimalRig {
   root: THREE.Group;
@@ -253,11 +252,6 @@ const MOOD_TO_CLIP: Record<AnimalMood, string> = {
 };
 
 export function buildAnimal(animalId: AnimalId): AnimalRig {
-  // Plan C prototype: 2.5D high-res multi-pose AI sprite rig for Cat #1 only!
-  if (animalId === 'cat') {
-    return buildSpriteAnimal('cat');
-  }
-
   const root = new THREE.Group();
   const body = new THREE.Group();
   const head = new THREE.Group();
@@ -493,9 +487,9 @@ export function buildAnimal(animalId: AnimalId): AnimalRig {
             m.toneMapped = true;
             if ('envMapIntensity' in m) {
               const std = m as THREE.MeshStandardMaterial;
-              std.envMapIntensity = 0.28;
-              // Add silky flocked-velvet fiber normal map strictly to matte plush fur (never vinyl/snake/eyes/metal!)
-              if (std.roughness >= 0.72 && std.metalness < 0.1) {
+              std.envMapIntensity = 0.24;
+              // Preserve baked 3D normal maps (e.g., Tripo GLB); apply procedural velvet normal only when missing!
+              if (!std.normalMap && std.roughness >= 0.72 && std.metalness < 0.1) {
                 std.normalMap = getPlushFurNormalMap();
                 std.normalScale.set(0.24, 0.24);
                 if ('sheen' in std) {
