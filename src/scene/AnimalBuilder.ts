@@ -99,6 +99,37 @@ export function applyLidBlinkOverlay(lidBone: THREE.Object3D, blinkAmt: number):
   }
 }
 
+interface ScaleOverlayState {
+  base: THREE.Vector3;
+  result: THREE.Vector3;
+}
+const boneScaleOverlayStates = new WeakMap<THREE.Object3D, ScaleOverlayState>();
+
+export function restoreScaleOverlay(bone: THREE.Object3D | null): void {
+  if (!bone) return;
+  const state = boneScaleOverlayStates.get(bone);
+  if (state) {
+    bone.scale.copy(state.base);
+    boneScaleOverlayStates.delete(bone);
+  }
+}
+
+/**
+ * Conformal plush eyelid blink overlay (used by single-mesh Tripo GLBs with no `eye_L`/`eye_R` bones).
+ * Scales lid from hidden `(0.001)` to full `(1, blinkAmt, 1)` without breaking clip-driven `yawn`/`sad` lids.
+ */
+export function applyScaleBlinkOverlay(lidBone: THREE.Object3D, blinkAmt: number): void {
+  if (blinkAmt > 0.05) {
+    const prev = boneScaleOverlayStates.get(lidBone);
+    const base = prev ? prev.base : lidBone.scale.clone();
+    lidBone.scale.set(1.0, Math.max(0.08, blinkAmt), 1.0);
+    const result = prev ? prev.result.copy(lidBone.scale) : lidBone.scale.clone();
+    boneScaleOverlayStates.set(lidBone, { base, result });
+  } else {
+    restoreScaleOverlay(lidBone);
+  }
+}
+
 const gltfLoader = new GLTFLoader();
 const gltfCache = new Map<AnimalId, Promise<GLTF>>();
 const accCache = new Map<string, Promise<GLTF>>();
@@ -693,6 +724,8 @@ export function buildAnimal(animalId: AnimalId): AnimalRig {
     restoreBoneOverlay(headBone);
     restoreBoneOverlay(lidL);
     restoreBoneOverlay(lidR);
+    restoreScaleOverlay(lidL);
+    restoreScaleOverlay(lidR);
     if (mixer) {
       mixer.update(dt);
     }
@@ -720,10 +753,12 @@ export function buildAnimal(animalId: AnimalId): AnimalRig {
     }
 
     // 4. Organic procedural blinking layered cleanly onto eyelid bones
+    const usesConformalLids = eyeL === null && lidL !== null;
     const skipBlink =
       NO_BLINK_CLIPS.has(activeClipName) ||
-      (eyeL !== null && eyeL.scale.x < 0.25) ||
-      (eyeR !== null && eyeR.scale.x < 0.25) ||
+      (!usesConformalLids && eyeL !== null && eyeL.scale.x < 0.25) ||
+      (!usesConformalLids && eyeR !== null && eyeR.scale.x < 0.25) ||
+      (usesConformalLids && lidL !== null && lidL.scale.x > 0.25) ||
       (happyL !== null && happyL.scale.x > 0.25) ||
       (happyR !== null && happyR.scale.x > 0.25);
 
@@ -761,8 +796,13 @@ export function buildAnimal(animalId: AnimalId): AnimalRig {
     }
 
     if (!skipBlink) {
-      if (lidL) applyLidBlinkOverlay(lidL, blinkAmt);
-      if (lidR) applyLidBlinkOverlay(lidR, blinkAmt);
+      if (usesConformalLids) {
+        if (lidL) applyScaleBlinkOverlay(lidL, blinkAmt);
+        if (lidR) applyScaleBlinkOverlay(lidR, blinkAmt);
+      } else {
+        if (lidL) applyLidBlinkOverlay(lidL, blinkAmt);
+        if (lidR) applyLidBlinkOverlay(lidR, blinkAmt);
+      }
     }
 
     // 5. Emotion particles & aura ring

@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { applyHeadAimOverlay, applyLidBlinkOverlay, restoreBoneOverlay } from '../AnimalBuilder';
+import {
+  applyHeadAimOverlay,
+  applyLidBlinkOverlay,
+  applyScaleBlinkOverlay,
+  restoreBoneOverlay,
+  restoreScaleOverlay,
+} from '../AnimalBuilder';
 
 describe('AnimalBuilder quaternion overlays', () => {
   it('keeps head angle bounded over 120 mixer frames without spinning 360 degrees', () => {
@@ -56,5 +62,24 @@ describe('AnimalBuilder quaternion overlays', () => {
     mixer.update(1 / 60);
     applyLidBlinkOverlay(lid, 0);
     expect(lid.quaternion.angleTo(identity)).toBeCloseTo(0, 5);
+  });
+
+  it('closes and cleanly restores conformal plush lid scale without corrupting clip keys', () => {
+    const lid = new THREE.Bone();
+    lid.name = 'lid_L';
+    lid.scale.set(0.001, 0.001, 0.001);
+
+    applyScaleBlinkOverlay(lid, 1.0);
+    expect(lid.scale.x).toBeCloseTo(1.0, 4);
+    expect(lid.scale.y).toBeCloseTo(1.0, 4);
+
+    restoreScaleOverlay(lid);
+    expect(lid.scale.x).toBeCloseTo(0.001, 5);
+    expect(lid.scale.y).toBeCloseTo(0.001, 5);
+
+    applyScaleBlinkOverlay(lid, 0.5);
+    expect(lid.scale.y).toBeCloseTo(0.5, 4);
+    applyScaleBlinkOverlay(lid, 0);
+    expect(lid.scale.x).toBeCloseTo(0.001, 5);
   });
 });
