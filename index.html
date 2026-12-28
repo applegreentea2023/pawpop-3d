@@ -223,14 +223,121 @@
         <div id="wardrobe-grid" class="wardrobe-grid"></div>
       </dialog>
 
-      <!-- Story Codex Dialog -->
-      <dialog id="story-dialog" class="cute-dialog" closedby="any" aria-labelledby="story-dialog-title">
-        <div class="dialog-header">
-          <h1 id="story-dialog-title" class="dialog-title">📖 彩虹泡泡森林傳說</h1>
+      <!-- Interactive Storybook Codex Dialog -->
+      <dialog id="story-dialog" class="cute-dialog story-dialog" closedby="any" aria-labelledby="story-dialog-title">
+        <div class="dialog-header story-dialog-header">
+          <div>
+            <h1 id="story-dialog-title" class="dialog-title">📖 彩虹泡泡森林・互動繪本圖鑑</h1>
+            <p id="story-prologue" class="story-prologue-mini"></p>
+          </div>
           <button id="btn-close-story" type="button" class="close-btn" aria-label="關閉故事圖鑑">✕</button>
         </div>
-        <p id="story-prologue" class="story-prologue"></p>
-        <div id="story-chapters" class="story-chapters"></div>
+
+        <!-- Rainbow Crystal Altar Progress Bar -->
+        <div class="story-vault" aria-label="彩虹水晶收集進度">
+          <div id="story-crystal-bar" class="story-crystal-bar"></div>
+          <div class="story-vault-meta">
+            <span id="story-crystal-count" class="coin-chip">💎 0 / 9 水晶</span>
+            <span id="story-bond-count" class="coin-chip">❤️ 0 / 9 默契</span>
+            <span id="story-coins-chip" class="coin-chip">🪙 0</span>
+            <button id="btn-story-epilogue" type="button" class="story-epilogue-btn hidden">🎉 終章慶典</button>
+          </div>
+        </div>
+
+        <!-- Scrollable 9-Guardian Chapter Tabs -->
+        <div class="story-nav-row">
+          <button id="btn-story-prev" type="button" class="story-arrow-btn" aria-label="上一章">‹</button>
+          <div id="story-tabs" class="story-tabs" role="tablist" aria-label="守護者故事章節"></div>
+          <button id="btn-story-next" type="button" class="story-arrow-btn" aria-label="下一章">›</button>
+        </div>
+
+        <!-- Active Epilogue Celebration Card (shown on demand or after toggling) -->
+        <div id="story-epilogue-card" class="story-epilogue-card hidden" role="status">
+          <div class="story-epilogue-sparkle" aria-hidden="true">🌈✨🎉</div>
+          <strong>九塊彩虹水晶重聚！</strong>
+          <p id="story-epilogue-text"></p>
+          <button id="btn-story-epilogue-back" type="button" class="btn btn-secondary">返回守護者書頁</button>
+        </div>
+
+        <!-- Main Interactive Chapter Showcase -->
+        <div id="story-stage-card" class="story-stage-card">
+          <div id="story-showcase" class="story-showcase">
+            <img id="story-backdrop" class="story-backdrop" src="./assets/bg/bg-cat.jpg" alt="" decoding="async" />
+            <div class="story-backdrop-scrim" aria-hidden="true"></div>
+            <div id="story-fx-layer" class="story-fx-layer" aria-hidden="true"></div>
+
+            <div class="story-showcase-top">
+              <span id="story-chapter-pill" class="story-chapter-pill">第 1 章</span>
+              <span id="story-crystal-pill" class="story-crystal-pill">🧡 暖陽水晶</span>
+            </div>
+
+            <div id="story-speech" class="story-speech" aria-live="polite">點我摸摸頭打招呼呀！</div>
+
+            <div class="story-actor-stage">
+              <div class="story-cushion-glow" aria-hidden="true"></div>
+              <button
+                id="story-actor-btn"
+                type="button"
+                class="story-actor-btn"
+                aria-label="摸摸守護者小動物互動"
+              >
+                <span id="story-actor-sprite" class="story-actor-sprite" aria-hidden="true"></span>
+              </button>
+            </div>
+
+            <div class="story-bond-bar">
+              <span id="story-bond-label">❤️ 默契印章 0/3 · 摸頭賺 +30🪙</span>
+              <span id="story-bond-hearts" class="story-bond-hearts" aria-hidden="true">🤍🤍🤍</span>
+            </div>
+
+            <div id="story-pose-bar" class="story-pose-bar" role="group" aria-label="切換角色表情姿勢"></div>
+          </div>
+
+          <div class="story-reader">
+            <div class="story-reader-head">
+              <div>
+                <h2 id="story-guardian-name" class="story-guardian-name">橘貓「波波」</h2>
+                <div id="story-chapter-title" class="story-chapter-title">第一章・暖暖咖啡室的異變</div>
+              </div>
+              <div class="story-record-chips">
+                <span id="story-stars-chip" class="story-mini-chip">☆☆☆</span>
+                <span id="story-score-chip" class="story-mini-chip">最高 0</span>
+              </div>
+            </div>
+
+            <div id="story-subtabs" class="story-subtabs" role="tablist" aria-label="章節閱讀分頁">
+              <button type="button" role="tab" id="story-subtab-intro" data-subtab="intro" aria-selected="true">📖 異變序章</button>
+              <button type="button" role="tab" id="story-subtab-outro" data-subtab="outro" aria-selected="false">✨ 水晶後記</button>
+              <button type="button" role="tab" id="story-subtab-profile" data-subtab="profile" aria-selected="false">💡 角色檔案</button>
+            </div>
+
+            <div class="story-panels">
+              <div id="story-panel-intro" role="tabpanel" aria-labelledby="story-subtab-intro" tabindex="0">
+                <div class="story-panel-inner">
+                  <p id="story-intro-text" class="story-body-text"></p>
+                  <div id="story-mechanic-box" class="story-tip-box"></div>
+                </div>
+              </div>
+              <div id="story-panel-outro" role="tabpanel" aria-labelledby="story-subtab-outro" hidden="until-found">
+                <div class="story-panel-inner">
+                  <p id="story-outro-text" class="story-body-text story-outro-accent"></p>
+                  <div id="story-secret-box" class="story-secret-box"></div>
+                </div>
+              </div>
+              <div id="story-panel-profile" role="tabpanel" aria-labelledby="story-subtab-profile" hidden="until-found">
+                <div class="story-panel-inner">
+                  <dl id="story-profile-list" class="story-profile-list"></dl>
+                  <div id="story-skill-box" class="story-tip-box"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="story-actions">
+              <button id="btn-story-bgm" type="button" class="btn btn-secondary story-bgm-btn">🎵 試聽主題曲</button>
+              <button id="btn-story-play" type="button" class="btn btn-primary story-play-btn">🚀 出發挑戰呢關</button>
+            </div>
+          </div>
+        </div>
       </dialog>
 
       <!-- Win / Lose Result Dialog -->

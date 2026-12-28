@@ -25,6 +25,7 @@ import {
 } from './hexGrid';
 import { BUBBLE_COLORS, LEVELS, allocateCellId, getLevelById, parseLevelGrid } from './levels';
 import { ACCESSORIES, createEndlessLevel, generateDailyLevel, getTodayDateKey } from './modes';
+import { CODEX_PAT_GOAL, CODEX_PAT_REWARD } from '../ui/storyCodexData';
 import type {
   AccessoryId,
   AimPreview,
@@ -126,6 +127,8 @@ function loadSave(): SaveProgress {
     dailyRecords: {},
     hapticsEnabled: true,
     tutorialCompleted: false,
+    codexPetCounts: {},
+    codexRewardClaimed: [],
   };
   try {
     const raw = localStorage.getItem(SAVE_KEY);
@@ -153,6 +156,10 @@ function loadSave(): SaveProgress {
       dailyRecords: parsed.dailyRecords ?? {},
       hapticsEnabled: parsed.hapticsEnabled !== false,
       tutorialCompleted: Boolean(parsed.tutorialCompleted),
+      codexPetCounts: parsed.codexPetCounts ?? {},
+      codexRewardClaimed: Array.isArray(parsed.codexRewardClaimed)
+        ? Array.from(new Set<AnimalId>(parsed.codexRewardClaimed))
+        : [],
     };
   } catch {
     return defaults;
@@ -217,6 +224,8 @@ export class GameEngine {
       unlockedAccessories: [...this.save.unlockedAccessories],
       equippedAccessories: { ...this.save.equippedAccessories },
       dailyRecords: { ...this.save.dailyRecords },
+      codexPetCounts: { ...(this.save.codexPetCounts ?? {}) },
+      codexRewardClaimed: [...(this.save.codexRewardClaimed ?? [])],
     };
   }
 
@@ -252,6 +261,27 @@ export class GameEngine {
     persistSave(this.save);
     this.emitHud();
     return this.save.hapticsEnabled;
+  }
+
+  petCodexAnimal(animalId: AnimalId): { count: number; rewardClaimed: boolean; coinsEarned: number } {
+    const counts = this.save.codexPetCounts ?? (this.save.codexPetCounts = {});
+    const claimed = this.save.codexRewardClaimed ?? (this.save.codexRewardClaimed = []);
+    const nextCount = (counts[animalId] ?? 0) + 1;
+    counts[animalId] = nextCount;
+    let coinsEarned = 0;
+    let rewardClaimed = claimed.includes(animalId);
+    if (!rewardClaimed && nextCount >= CODEX_PAT_GOAL) {
+      claimed.push(animalId);
+      this.save.coins += CODEX_PAT_REWARD;
+      coinsEarned = CODEX_PAT_REWARD;
+      rewardClaimed = true;
+      this.callbacks.onSound('coin');
+    } else {
+      this.callbacks.onSound('pop', Math.min(nextCount, 6));
+    }
+    persistSave(this.save);
+    this.emitHud();
+    return { count: nextCount, rewardClaimed, coinsEarned };
   }
 
   markTutorialCompleted(): void {

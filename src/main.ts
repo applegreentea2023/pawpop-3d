@@ -89,6 +89,25 @@ const hud = new HudController({
       hud.setTutorialVisible(true);
     }
   },
+  onPreviewBgm: (themeId) => {
+    sound.unlock();
+    if (themeId) {
+      sound.setBgmTheme(themeId);
+    } else {
+      sound.setBgmTheme(engine.getPhase() === 'title' ? 'title' : engine.getLevel().animalId);
+    }
+  },
+  onCodexPet: (animalId) => {
+    sound.unlock();
+    haptics.trigger('pet');
+    return engine.petCodexAnimal(animalId);
+  },
+  onCodexUiSound: (kind) => {
+    sound.unlock();
+    if (kind === 'swap') sound.playSwap();
+    else if (kind === 'pose') sound.playSnap();
+    else sound.playSkillReady();
+  },
 });
 
 const engine = new GameEngine({

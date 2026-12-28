@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'pawpop-25d-';
-const CACHE_NAME = 'pawpop-25d-v3';
+const CACHE_NAME = 'pawpop-25d-v4';
 const PRECACHE_URLS = [
   './',
   './index.html',

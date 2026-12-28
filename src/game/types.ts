@@ -233,6 +233,8 @@ export interface SaveProgress {
   dailyRecords: Record<string, { score: number; cleared: boolean }>;
   hapticsEnabled: boolean;
   tutorialCompleted: boolean;
+  codexPetCounts?: Partial<Record<AnimalId, number>>;
+  codexRewardClaimed?: AnimalId[];
 }
 
 export interface AimPreview {

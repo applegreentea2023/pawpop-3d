@@ -2,7 +2,18 @@ import { LEVELS } from '../game/levels';
 import { ACCESSORIES, STORY_EPILOGUE, STORY_PROLOGUE } from '../game/modes';
 import type { AccessoryId, AnimalId, FloatingTextEvent, GamePhase, HudSnapshot, LevelConfig } from '../game/types';
 import { getAnimalCutout } from '../scene/ChromaCutout';
+import type { SpritePoseName } from '../scene/SpriteAnimalBuilder';
+import {
+  CODEX_ENTRIES,
+  CODEX_PAT_GOAL,
+  CODEX_PAT_REWARD,
+  CODEX_POSE_OPTIONS,
+  getCodexProgress,
+  getSpriteBgPosition,
+} from './storyCodexData';
 import { buildWorldMapPathSegments, getWorldMapNode, type WorldMapNode } from './worldMapData';
+
+type CodexSubTab = 'intro' | 'outro' | 'profile';
 
 export interface HudHandlers {
   onStartAdventure: () => void;
@@ -20,6 +31,9 @@ export interface HudHandlers {
   onTriggerSkill: () => void;
   onPauseChanged: (paused: boolean) => void;
   onDismissIntro: () => void;
+  onPreviewBgm?: (themeId: AnimalId | null) => void;
+  onCodexPet?: (animalId: AnimalId) => { count: number; rewardClaimed: boolean; coinsEarned: number };
+  onCodexUiSound?: (kind: 'swap' | 'pose' | 'celebrate') => void;
 }
 
 const RING_CIRCUMFERENCE = 2 * Math.PI * 44; // ~276.46
@@ -150,7 +164,50 @@ export class HudController {
 
   private storyDialog = document.getElementById('story-dialog') as HTMLDialogElement;
   private storyPrologue = document.getElementById('story-prologue')!;
-  private storyChapters = document.getElementById('story-chapters')!;
+  private storyCrystalBar = document.getElementById('story-crystal-bar')!;
+  private storyCrystalCount = document.getElementById('story-crystal-count')!;
+  private storyBondCount = document.getElementById('story-bond-count')!;
+  private storyCoinsChip = document.getElementById('story-coins-chip')!;
+  private btnStoryEpilogue = document.getElementById('btn-story-epilogue')!;
+  private storyEpilogueCard = document.getElementById('story-epilogue-card')!;
+  private storyEpilogueText = document.getElementById('story-epilogue-text')!;
+  private storyTabs = document.getElementById('story-tabs')!;
+  private btnStoryPrev = document.getElementById('btn-story-prev') as HTMLButtonElement;
+  private btnStoryNext = document.getElementById('btn-story-next') as HTMLButtonElement;
+  private storyStageCard = document.getElementById('story-stage-card')!;
+  private storyBackdrop = document.getElementById('story-backdrop') as HTMLImageElement;
+  private storyFxLayer = document.getElementById('story-fx-layer')!;
+  private storyChapterPill = document.getElementById('story-chapter-pill')!;
+  private storyCrystalPill = document.getElementById('story-crystal-pill')!;
+  private storySpeech = document.getElementById('story-speech')!;
+  private storyActorBtn = document.getElementById('story-actor-btn') as HTMLButtonElement;
+  private storyActorSprite = document.getElementById('story-actor-sprite')!;
+  private storyBondLabel = document.getElementById('story-bond-label')!;
+  private storyBondHearts = document.getElementById('story-bond-hearts')!;
+  private storyPoseBar = document.getElementById('story-pose-bar')!;
+  private storyGuardianName = document.getElementById('story-guardian-name')!;
+  private storyChapterTitle = document.getElementById('story-chapter-title')!;
+  private storyStarsChip = document.getElementById('story-stars-chip')!;
+  private storyScoreChip = document.getElementById('story-score-chip')!;
+  private storySubtabs = document.getElementById('story-subtabs')!;
+  private storyIntroText = document.getElementById('story-intro-text')!;
+  private storyMechanicBox = document.getElementById('story-mechanic-box')!;
+  private storyOutroText = document.getElementById('story-outro-text')!;
+  private storySecretBox = document.getElementById('story-secret-box')!;
+  private storyProfileList = document.getElementById('story-profile-list')!;
+  private storySkillBox = document.getElementById('story-skill-box')!;
+  private btnStoryBgm = document.getElementById('btn-story-bgm') as HTMLButtonElement;
+  private btnStoryPlay = document.getElementById('btn-story-play') as HTMLButtonElement;
+
+  private codexLevelId = 1;
+  private codexPose: SpritePoseName = 'idle';
+  private codexSubTab: CodexSubTab = 'intro';
+  private codexSpeechIdx = 0;
+  private codexPreviewingBgm = false;
+  private codexShowEpilogue = false;
+  private codexBlinkTimer: number | null = null;
+  private codexBlinkRestoreTimer: number | null = null;
+  private codexPopTimer: number | null = null;
 
   private resultDialog = document.getElementById('result-dialog') as HTMLDialogElement;
   private resultEmoji = document.getElementById('result-animal-badge')!;
@@ -242,6 +299,99 @@ export class HudController {
     document.getElementById('btn-close-story')!.addEventListener('click', () => {
       void closeTopLayer(this.storyDialog);
     });
+    this.btnStoryPrev.addEventListener('click', () => {
+      this.selectCodexLevel(Math.max(1, this.codexLevelId - 1), true);
+    });
+    this.btnStoryNext.addEventListener('click', () => {
+      this.selectCodexLevel(Math.min(LEVELS.length, this.codexLevelId + 1), true);
+    });
+    this.btnStoryEpilogue.addEventListener('click', () => {
+      this.codexShowEpilogue = true;
+      this.renderStoryCodex();
+      this.spawnCodexBurst(['🌈', '✨', '🎉', '⭐', '💖'], 14);
+      this.handlers.onCodexUiSound?.('celebrate');
+    });
+    document.getElementById('btn-story-epilogue-back')!.addEventListener('click', () => {
+      this.codexShowEpilogue = false;
+      this.renderStoryCodex();
+      this.handlers.onCodexUiSound?.('swap');
+    });
+    this.storyActorBtn.addEventListener('click', () => {
+      this.handleCodexActorTap();
+    });
+    this.btnStoryBgm.addEventListener('click', () => {
+      const lvl = LEVELS.find((l) => l.id === this.codexLevelId) ?? LEVELS[0];
+      if (this.codexPreviewingBgm) {
+        this.codexPreviewingBgm = false;
+        this.handlers.onPreviewBgm?.(null);
+      } else {
+        this.codexPreviewingBgm = true;
+        this.handlers.onPreviewBgm?.(lvl.animalId);
+        this.spawnCodexBurst(['🎵', '🎶', '✨'], 5);
+        this.setCodexPose('wave', true);
+      }
+      this.updateCodexBgmButton();
+    });
+    this.btnStoryPlay.addEventListener('click', () => {
+      if (!this.latestSnapshot) return;
+      const lvl = LEVELS.find((l) => l.id === this.codexLevelId) ?? LEVELS[0];
+      const unlocked =
+        this.latestSnapshot.progress.unlockAllPreview ||
+        lvl.id <= this.latestSnapshot.progress.unlockedLevel;
+      this.codexPreviewingBgm = false;
+      this.clearCodexTimers();
+      void closeTopLayer(this.storyDialog);
+      if (unlocked) {
+        this.handlers.onSelectLevel(lvl.id);
+      } else {
+        this.openLevelsDialog();
+      }
+    });
+    this.storyTabs.addEventListener('keydown', (e) => {
+      const tabs = Array.from(this.storyTabs.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+      const curIdx = tabs.findIndex((t) => t.getAttribute('aria-selected') === 'true');
+      let nextIdx = -1;
+      if (e.key === 'ArrowRight') nextIdx = (curIdx + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (curIdx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = tabs.length - 1;
+      if (nextIdx >= 0 && tabs[nextIdx]) {
+        e.preventDefault();
+        tabs[nextIdx].focus();
+        const id = Number(tabs[nextIdx].dataset.levelId);
+        if (id) this.selectCodexLevel(id, true);
+      }
+    });
+    this.storySubtabs.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-subtab]');
+      if (!btn) return;
+      const tab = btn.dataset.subtab as CodexSubTab;
+      if (tab) {
+        this.setCodexSubTab(tab);
+        this.handlers.onCodexUiSound?.('swap');
+      }
+    });
+    this.storySubtabs.addEventListener('keydown', (e) => {
+      const tabs = Array.from(this.storySubtabs.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+      const curIdx = tabs.findIndex((t) => t.getAttribute('aria-selected') === 'true');
+      let nextIdx = -1;
+      if (e.key === 'ArrowRight') nextIdx = (curIdx + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (curIdx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = tabs.length - 1;
+      if (nextIdx >= 0 && tabs[nextIdx]) {
+        e.preventDefault();
+        const tab = tabs[nextIdx].dataset.subtab as CodexSubTab;
+        tabs[nextIdx].focus();
+        if (tab) this.setCodexSubTab(tab);
+      }
+    });
+    (['intro', 'outro', 'profile'] as CodexSubTab[]).forEach((tab) => {
+      const panel = document.getElementById(`story-panel-${tab}`);
+      panel?.addEventListener('beforematch', () => {
+        this.setCodexSubTab(tab);
+      });
+    });
     document.getElementById('btn-mode-endless-dlg')!.addEventListener('click', () => {
       this.handlers.onStartEndless();
       void closeTopLayer(this.levelsDialog);
@@ -301,7 +451,14 @@ export class HudController {
     };
     this.levelsDialog.addEventListener('close', () => onDialogClose(this.levelsDialog));
     this.wardrobeDialog.addEventListener('close', () => onDialogClose(this.wardrobeDialog));
-    this.storyDialog.addEventListener('close', () => onDialogClose(this.storyDialog));
+    this.storyDialog.addEventListener('close', () => {
+      this.clearCodexTimers();
+      if (this.codexPreviewingBgm) {
+        this.codexPreviewingBgm = false;
+        this.handlers.onPreviewBgm?.(null);
+      }
+      onDialogClose(this.storyDialog);
+    });
     this.resultDialog.addEventListener('cancel', (event) => {
       event.preventDefault();
     });
@@ -443,33 +600,382 @@ export class HudController {
     if (this.latestSnapshot.phase === 'playing') {
       this.handlers.onPauseChanged(true);
     }
+    this.codexLevelId =
+      this.latestSnapshot.mode === 'story'
+        ? this.latestSnapshot.levelId
+        : Math.min(LEVELS.length, this.latestSnapshot.progress.unlockedLevel);
+    this.codexPose = 'idle';
+    this.codexSubTab = 'intro';
+    this.codexSpeechIdx = 0;
+    this.codexShowEpilogue = false;
+    this.codexPreviewingBgm = false;
     this.storyPrologue.textContent = STORY_PROLOGUE;
-    this.storyChapters.innerHTML = '';
-    const unlockedLvl = this.latestSnapshot.progress.unlockedLevel;
-    const allCleared = LEVELS.every((l) => (this.latestSnapshot?.progress.stars[l.id] ?? 0) > 0);
-    for (const lvl of LEVELS) {
-      const unlocked = this.latestSnapshot.progress.unlockAllPreview || lvl.id <= unlockedLvl;
-      const card = document.createElement('div');
-      card.className = 'story-card' + (unlocked ? '' : ' locked');
-      card.innerHTML = `
-        <div class="story-card-head">
-          <span class="story-emoji">${lvl.animalEmoji}</span>
-          <strong>${lvl.storyChapter}</strong>
-        </div>
-        <p>${unlocked ? lvl.storyIntro : '過關解鎖呢章森林故事…'}</p>
-        ${(this.latestSnapshot.progress.stars[lvl.id] ?? 0) > 0 ? `<p class="story-outro-line">✨ ${lvl.storyOutro}</p>` : ''}
-      `;
-      const slot = card.querySelector<HTMLElement>('.story-emoji');
-      if (slot && unlocked) this.applyAvatarToEl(slot, lvl.animalId, lvl.animalEmoji);
-      this.storyChapters.appendChild(card);
-    }
-    if (allCleared) {
-      const epi = document.createElement('div');
-      epi.className = 'story-epilogue';
-      epi.textContent = `🎉 終章彩蛋：${STORY_EPILOGUE}`;
-      this.storyChapters.appendChild(epi);
-    }
+    this.storyEpilogueText.textContent = STORY_EPILOGUE;
+    this.renderStoryCodex();
     openTopLayer(this.storyDialog);
+    window.requestAnimationFrame(() => {
+      this.scrollActiveCodexTabIntoView();
+    });
+    this.scheduleCodexAutoBlink();
+  }
+
+  private clearCodexTimers(): void {
+    if (this.codexBlinkTimer !== null) {
+      window.clearTimeout(this.codexBlinkTimer);
+      this.codexBlinkTimer = null;
+    }
+    if (this.codexBlinkRestoreTimer !== null) {
+      window.clearTimeout(this.codexBlinkRestoreTimer);
+      this.codexBlinkRestoreTimer = null;
+    }
+    if (this.codexPopTimer !== null) {
+      window.clearTimeout(this.codexPopTimer);
+      this.codexPopTimer = null;
+    }
+  }
+
+  private scheduleCodexAutoBlink(): void {
+    if (this.codexBlinkTimer !== null) {
+      window.clearTimeout(this.codexBlinkTimer);
+      this.codexBlinkTimer = null;
+    }
+    if (!this.storyDialog.open) return;
+    const delay = 2600 + Math.random() * 2000;
+    this.codexBlinkTimer = window.setTimeout(() => {
+      if (!this.storyDialog.open) return;
+      const snap = this.latestSnapshot;
+      const lvl = LEVELS.find((l) => l.id === this.codexLevelId) ?? LEVELS[0];
+      const unlocked = Boolean(
+        snap && (snap.progress.unlockAllPreview || lvl.id <= snap.progress.unlockedLevel)
+      );
+      if (unlocked && !this.codexShowEpilogue && this.codexPose === 'idle') {
+        this.applyCodexSpritePose('blink');
+        this.codexBlinkRestoreTimer = window.setTimeout(() => {
+          if (this.storyDialog.open && this.codexPose === 'idle') {
+            this.applyCodexSpritePose('idle');
+          }
+        }, 150);
+      }
+      this.scheduleCodexAutoBlink();
+    }, delay);
+  }
+
+  private selectCodexLevel(levelId: number, playSfx: boolean): void {
+    this.codexLevelId = Math.max(1, Math.min(LEVELS.length, levelId));
+    this.codexShowEpilogue = false;
+    this.codexPose = 'idle';
+    this.codexSpeechIdx = 0;
+    const lvl = LEVELS.find((l) => l.id === this.codexLevelId) ?? LEVELS[0];
+    if (this.codexPreviewingBgm) {
+      this.handlers.onPreviewBgm?.(lvl.animalId);
+    }
+    this.renderStoryCodex();
+    this.scrollActiveCodexTabIntoView();
+    if (playSfx) {
+      this.handlers.onCodexUiSound?.('swap');
+    }
+  }
+
+  private scrollActiveCodexTabIntoView(): void {
+    const activeTab = this.storyTabs.querySelector<HTMLElement>('[aria-selected="true"]');
+    activeTab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
+  private setCodexSubTab(tab: CodexSubTab): void {
+    this.codexSubTab = tab;
+    const buttons = this.storySubtabs.querySelectorAll<HTMLButtonElement>('[data-subtab]');
+    buttons.forEach((btn) => {
+      const selected = btn.dataset.subtab === tab;
+      btn.setAttribute('aria-selected', String(selected));
+    });
+    (['intro', 'outro', 'profile'] as CodexSubTab[]).forEach((name) => {
+      const panel = document.getElementById(`story-panel-${name}`);
+      if (!panel) return;
+      if (name === tab) {
+        panel.removeAttribute('hidden');
+        panel.setAttribute('tabindex', '0');
+      } else {
+        panel.setAttribute('hidden', 'until-found');
+        panel.removeAttribute('tabindex');
+      }
+    });
+  }
+
+  private applyCodexSpritePose(pose: SpritePoseName): void {
+    const option = CODEX_POSE_OPTIONS.find((o) => o.pose === pose) ?? CODEX_POSE_OPTIONS[0];
+    const pos = getSpriteBgPosition(option.index);
+    this.storyActorSprite.style.backgroundPosition = pos.css;
+  }
+
+  private setCodexPose(pose: SpritePoseName, bounce = true): void {
+    this.codexPose = pose;
+    this.applyCodexSpritePose(pose);
+    this.storyPoseBar.querySelectorAll<HTMLButtonElement>('[data-pose]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.pose === pose);
+    });
+    if (bounce) {
+      this.storyActorBtn.classList.remove('pop');
+      void this.storyActorBtn.offsetWidth;
+      this.storyActorBtn.classList.add('pop');
+      if (this.codexPopTimer !== null) window.clearTimeout(this.codexPopTimer);
+      this.codexPopTimer = window.setTimeout(() => {
+        this.storyActorBtn.classList.remove('pop');
+      }, 360);
+    }
+  }
+
+  private spawnCodexBurst(emojis: string[], count = 6): void {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    for (let i = 0; i < count; i++) {
+      const el = document.createElement('span');
+      el.className = 'story-fx-particle';
+      el.textContent = emojis[i % emojis.length];
+      el.style.left = `${34 + Math.random() * 32}%`;
+      el.style.top = `${44 + Math.random() * 20}%`;
+      el.style.setProperty('--dx', `${(Math.random() - 0.5) * 140}px`);
+      el.style.setProperty('--dy', `${-60 - Math.random() * 90}px`);
+      el.style.setProperty('--rot', `${(Math.random() - 0.5) * 50}deg`);
+      this.storyFxLayer.appendChild(el);
+      window.setTimeout(() => el.remove(), 950);
+    }
+  }
+
+  private handleCodexActorTap(): void {
+    const snap = this.latestSnapshot;
+    if (!snap) return;
+    const lvl = LEVELS.find((l) => l.id === this.codexLevelId) ?? LEVELS[0];
+    const unlocked = snap.progress.unlockAllPreview || lvl.id <= snap.progress.unlockedLevel;
+    const entry = CODEX_ENTRIES[lvl.animalId];
+
+    if (!unlocked) {
+      this.storyActorBtn.classList.remove('locked-shake');
+      void this.storyActorBtn.offsetWidth;
+      this.storyActorBtn.classList.add('locked-shake');
+      this.storySpeech.textContent = `過咗第 ${Math.max(1, lvl.id - 1)} 關（或開「自由選關」）就可以同${lvl.animalName}互動啦！`;
+      this.handlers.onCodexUiSound?.('swap');
+      return;
+    }
+
+    const res = this.handlers.onCodexPet?.(lvl.animalId);
+    const funPoses: SpritePoseName[] = ['wave', 'happy', 'cast', 'focus'];
+    const nextPose = res?.coinsEarned
+      ? 'happy'
+      : funPoses[this.codexSpeechIdx % funPoses.length];
+    this.setCodexPose(nextPose, true);
+
+    if (res?.coinsEarned) {
+      this.storySpeech.textContent = `🎉 默契滿分！獲贈 +${res.coinsEarned}🪙！秘密：「${entry.secretLine}」`;
+      this.storySpeech.classList.add('celebrate');
+      this.spawnCodexBurst(['🪙', '💖', '✨', '⭐', '🎉'], 14);
+      this.handlers.onCodexUiSound?.('celebrate');
+    } else {
+      const pool = res?.rewardClaimed
+        ? [...entry.patLines, `🔓 秘密：${entry.secretLine}`]
+        : entry.patLines;
+      this.storySpeech.textContent = pool[this.codexSpeechIdx % pool.length];
+      this.storySpeech.classList.remove('celebrate');
+      this.spawnCodexBurst(['❤️', '✨', '⭐'], 5);
+    }
+    this.codexSpeechIdx++;
+    this.refreshCodexBondAndVault();
+  }
+
+  private updateCodexBgmButton(): void {
+    const lvl = LEVELS.find((l) => l.id === this.codexLevelId) ?? LEVELS[0];
+    this.btnStoryBgm.classList.toggle('active', this.codexPreviewingBgm);
+    this.btnStoryBgm.textContent = this.codexPreviewingBgm
+      ? `⏹ 播放中：${lvl.animalName}主題曲`
+      : '🎵 試聽主題曲';
+  }
+
+  private refreshCodexBondAndVault(): void {
+    const snap = this.latestSnapshot;
+    if (!snap) return;
+    const rewardClaimed = snap.progress.codexRewardClaimed ?? [];
+    const petCounts = snap.progress.codexPetCounts ?? {};
+    const prog = getCodexProgress(LEVELS, snap.progress.stars, rewardClaimed);
+    this.storyCrystalCount.textContent = `💎 ${prog.crystalsCleared} / ${prog.totalCrystals} 水晶`;
+    this.storyBondCount.textContent = `❤️ ${prog.bondsCompleted} / ${prog.totalCrystals} 默契`;
+    this.storyCoinsChip.textContent = `🪙 ${snap.coins.toLocaleString()}`;
+    this.btnStoryEpilogue.classList.toggle('hidden', !prog.allCleared);
+
+    const lvl = LEVELS.find((l) => l.id === this.codexLevelId) ?? LEVELS[0];
+    const unlocked = snap.progress.unlockAllPreview || lvl.id <= snap.progress.unlockedLevel;
+    const entry = CODEX_ENTRIES[lvl.animalId];
+    const count = petCounts[lvl.animalId] ?? 0;
+    const claimed = rewardClaimed.includes(lvl.animalId);
+    const filled = Math.min(CODEX_PAT_GOAL, count);
+    this.storyBondHearts.textContent =
+      '❤️'.repeat(filled) + '🤍'.repeat(Math.max(0, CODEX_PAT_GOAL - filled));
+    if (!unlocked) {
+      this.storyBondLabel.textContent = '🔒 解鎖後可摸頭儲印章';
+    } else if (claimed) {
+      this.storyBondLabel.textContent = `✨ 默契滿分！(已摸 ${count} 次 · 已解鎖秘密彩蛋)`;
+    } else {
+      this.storyBondLabel.textContent = `❤️ 摸摸頭印章 ${filled}/${CODEX_PAT_GOAL} · 集滿賺 +${CODEX_PAT_REWARD}🪙`;
+    }
+
+    const cleared = (snap.progress.stars[lvl.id] ?? 0) > 0;
+    this.storySecretBox.className = 'story-secret-box' + (claimed ? ' unlocked' : '');
+    this.storySecretBox.innerHTML = claimed
+      ? `<strong>🔓 秘密默契彩蛋</strong><p>${entry.secretLine}</p>`
+      : `<strong>🔒 隱藏默契彩蛋</strong><p>${unlocked ? `喺左邊摸${lvl.animalName}頭 ${CODEX_PAT_GOAL} 次（目前 ${filled}/${CODEX_PAT_GOAL}），即刻送 +${CODEX_PAT_REWARD} 金幣兼解鎖！` : '解鎖呢一章後摸摸頭即可發掘秘密故事！'}</p>`;
+    this.storyOutroText.textContent = cleared
+      ? `✨ ${lvl.storyOutro}`
+      : unlocked
+        ? `挑戰成功尋回「${entry.crystalName}」後，就會解鎖呢段水晶後記！`
+        : '過關尋回水晶後解鎖⋯';
+  }
+
+  private renderStoryCodex(): void {
+    const snap = this.latestSnapshot;
+    if (!snap) return;
+    const rewardClaimed = snap.progress.codexRewardClaimed ?? [];
+
+    // 1. Crystal Altar progress medallions
+    this.storyCrystalBar.innerHTML = '';
+    for (const lvl of LEVELS) {
+      const entry = CODEX_ENTRIES[lvl.animalId];
+      const cleared = (snap.progress.stars[lvl.id] ?? 0) > 0;
+      const isSelected = !this.codexShowEpilogue && lvl.id === this.codexLevelId;
+      const gem = document.createElement('button');
+      gem.type = 'button';
+      gem.className =
+        'story-crystal-gem' +
+        (cleared ? ' cleared' : '') +
+        (isSelected ? ' selected' : '');
+      gem.style.setProperty('--gem-color', entry.crystalColor);
+      gem.title = `第 ${lvl.id} 關・${entry.crystalName}${cleared ? '（已尋回）' : '（未尋回）'}`;
+      gem.setAttribute('aria-label', gem.title);
+      gem.innerHTML = `<span aria-hidden="true">${cleared ? entry.crystalEmoji : '◇'}</span>`;
+      gem.addEventListener('click', () => this.selectCodexLevel(lvl.id, true));
+      this.storyCrystalBar.appendChild(gem);
+    }
+
+    // 2. Scrollable 9-guardian tab ribbon
+    this.storyTabs.innerHTML = '';
+    for (const lvl of LEVELS) {
+      const unlocked = snap.progress.unlockAllPreview || lvl.id <= snap.progress.unlockedLevel;
+      const cleared = (snap.progress.stars[lvl.id] ?? 0) > 0;
+      const bonded = rewardClaimed.includes(lvl.animalId);
+      const isSelected = !this.codexShowEpilogue && lvl.id === this.codexLevelId;
+
+      const tab = document.createElement('button');
+      tab.type = 'button';
+      tab.role = 'tab';
+      tab.id = `story-tab-${lvl.id}`;
+      tab.dataset.levelId = String(lvl.id);
+      tab.className = 'story-tab' + (unlocked ? '' : ' locked') + (cleared ? ' cleared' : '');
+      tab.setAttribute('aria-selected', String(isSelected));
+      tab.innerHTML = `
+        <span class="story-tab-emoji" aria-hidden="true">${lvl.animalEmoji}</span>
+        <span class="story-tab-label">${lvl.id}. ${lvl.animalName}</span>
+        ${bonded ? '<span class="story-tab-mark" title="默契已達成">❤️</span>' : cleared ? '<span class="story-tab-mark" title="水晶已尋回">⭐</span>' : unlocked ? '' : '<span class="story-tab-mark" title="未解鎖">🔒</span>'}
+      `;
+      tab.addEventListener('click', () => this.selectCodexLevel(lvl.id, true));
+      this.storyTabs.appendChild(tab);
+    }
+
+    this.btnStoryPrev.disabled = this.codexLevelId <= 1;
+    this.btnStoryNext.disabled = this.codexLevelId >= LEVELS.length;
+
+    // 3. Toggle Epilogue Celebration vs Stage Card
+    this.storyEpilogueCard.classList.toggle('hidden', !this.codexShowEpilogue);
+    this.storyStageCard.classList.toggle('hidden', this.codexShowEpilogue);
+
+    const lvl = LEVELS.find((l) => l.id === this.codexLevelId) ?? LEVELS[0];
+    const entry = CODEX_ENTRIES[lvl.animalId];
+    const unlocked = snap.progress.unlockAllPreview || lvl.id <= snap.progress.unlockedLevel;
+    const stars = snap.progress.stars[lvl.id] ?? 0;
+    const highScore = snap.progress.highScores[lvl.id] ?? 0;
+
+    // 4. Showcase stage backdrop & live 2.5D animated sprite actor
+    this.storyStageCard.style.setProperty('--chapter-accent', entry.crystalColor);
+    this.storyBackdrop.src = `./assets/bg/bg-${lvl.animalId}.jpg`;
+    this.storyChapterPill.textContent = `第 ${lvl.id} 章`;
+    this.storyCrystalPill.textContent = `${stars > 0 ? entry.crystalEmoji : '💎'} ${entry.crystalName}`;
+    this.storyActorSprite.style.backgroundImage = `url('./assets/animals/${lvl.animalId}-sprites.png')`;
+    this.storyActorBtn.classList.toggle('locked', !unlocked);
+    this.storyActorBtn.setAttribute(
+      'aria-label',
+      unlocked ? `摸摸${lvl.animalSpecies}${lvl.animalName}互動` : `未解鎖守護者：第 ${lvl.id} 關`
+    );
+    this.applyCodexSpritePose(this.codexPose);
+
+    this.storySpeech.classList.remove('celebrate');
+    if (unlocked) {
+      this.storySpeech.textContent =
+        this.codexSpeechIdx === 0
+          ? `嗨！點我摸摸頭，或者下面試玩 8 個表情呀！`
+          : entry.patLines[(this.codexSpeechIdx - 1) % entry.patLines.length];
+    } else {
+      this.storySpeech.textContent = `？？？神秘守護者正在等待你解鎖！`;
+    }
+
+    // 5. 8-Pose Interactive Switcher
+    this.storyPoseBar.innerHTML = '';
+    for (const opt of CODEX_POSE_OPTIONS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.pose = opt.pose;
+      btn.disabled = !unlocked;
+      btn.className = 'story-pose-btn' + (this.codexPose === opt.pose ? ' active' : '');
+      btn.innerHTML = `<span aria-hidden="true">${opt.emoji}</span><span>${opt.label}</span>`;
+      btn.addEventListener('click', () => {
+        if (!unlocked) return;
+        this.setCodexPose(opt.pose, true);
+        if (opt.pose === 'panic') {
+          this.storySpeech.textContent = '呀！天花板要跌落嚟喇！？震啊震啊！';
+          this.spawnCodexBurst(['💦', '❗'], 4);
+        } else if (opt.pose === 'cast') {
+          this.storySpeech.textContent = `${lvl.skillIcon} 看招！「${lvl.skillName}」！`;
+          this.spawnCodexBurst(['✨', '⭐', '🌟'], 6);
+        } else if (opt.pose === 'happy') {
+          this.storySpeech.textContent = lvl.quoteWin;
+          this.spawnCodexBurst(['🎉', '💖', '⭐'], 6);
+        } else if (opt.pose === 'wave') {
+          this.storySpeech.textContent = `你好呀～歡迎嚟到${entry.habitat}！`;
+          this.spawnCodexBurst(['👋', '💛'], 3);
+        } else if (opt.pose === 'shoot') {
+          this.storySpeech.textContent = '睇我瞄準同色波波——發射！';
+          this.spawnCodexBurst(['🚀', '✨'], 4);
+        } else if (opt.pose === 'focus') {
+          this.storySpeech.textContent = `留意今關機關：${entry.mechanicTag}！`;
+        } else if (opt.pose === 'blink') {
+          this.storySpeech.textContent = '眨眨眼～休息一秒再繼續爆波！';
+        }
+        this.handlers.onCodexUiSound?.('pose');
+      });
+      this.storyPoseBar.appendChild(btn);
+    }
+
+    // 6. Reader header & tabs content
+    this.storyGuardianName.textContent = unlocked
+      ? `${lvl.animalEmoji} ${lvl.animalSpecies}「${lvl.animalName}」`
+      : `❔ 神秘守護者 #${lvl.id}`;
+    this.storyChapterTitle.textContent = lvl.storyChapter;
+    this.storyStarsChip.textContent = '⭐'.repeat(stars) + '☆'.repeat(Math.max(0, 3 - stars));
+    this.storyScoreChip.textContent = `最高 ${highScore.toLocaleString()}`;
+
+    this.storyIntroText.textContent = unlocked ? lvl.storyIntro : entry.teaserHint;
+    this.storyMechanicBox.innerHTML = `<strong>🎯 關卡特色：</strong>${entry.mechanicTag}`;
+
+    this.storyProfileList.innerHTML = unlocked
+      ? `
+        <div><dt>🏡 棲息地</dt><dd>${entry.habitat}</dd></div>
+        <div><dt>🍰 最愛小食</dt><dd>${entry.favoriteFood}</dd></div>
+        <div><dt>💫 性格</dt><dd>${entry.personality}</dd></div>
+        <div><dt>${entry.crystalEmoji} 守護水晶</dt><dd>${entry.crystalName}</dd></div>
+      `
+      : `<div><dt>🔒 狀態</dt><dd>過關（或喺地圖開「自由選關」）即可揭開完整角色檔案！</dd></div>`;
+    this.storySkillBox.innerHTML = unlocked
+      ? `<strong>${lvl.skillIcon} 必殺技「${lvl.skillName}」：</strong>${lvl.skillDesc}`
+      : `<strong>💡 提示：</strong>挑戰呢關即可體驗全新守護者絕招！`;
+
+    this.setCodexSubTab(this.codexSubTab);
+    this.refreshCodexBondAndVault();
+    this.updateCodexBgmButton();
+    this.btnStoryPlay.textContent = unlocked ? `🚀 出發挑戰第 ${lvl.id} 關` : '🗺️ 去關卡地圖解鎖';
   }
 
   public toggleLevelsDialog(): void {
@@ -741,6 +1247,9 @@ export class HudController {
     }
     if (this.wardrobeDialog.open) {
       this.renderWardrobeGrid(snap);
+    }
+    if (this.storyDialog.open) {
+      this.refreshCodexBondAndVault();
     }
 
     if ((snap.phase === 'won' || snap.phase === 'lost') && prevPhase !== snap.phase) {
